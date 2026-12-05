@@ -9,19 +9,21 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "workspace-supabase-"));
 const email = "verified@example.test";
 const password = "synthetic-test-password";
 const identity = { id: "1b62fa83-e580-483b-9255-633c89c00255", email };
+const linkIdentity = { id: "47ebccb5-9e54-4037-9032-0634cec96f63", email: "link@example.test" };
 const supabase = "https://auth.example.test";
 Object.assign(process.env, {
   NOTION_DATA_DIR: dataDir,
   JWT_SECRET: "synthetic-test-jwt-secret-32-characters",
   SUPABASE_URL: supabase,
   SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
-  SUPABASE_ALLOWED_EMAILS: email,
+  SUPABASE_ALLOWED_EMAILS: [email, linkIdentity.email].join(","),
 });
 const { getDb, closeDb } = require("../db/connection");
 const fetchApp = global.fetch;
 let server;
 let origin;
 let verified = false;
+let confirmationSent = false;
 const requests = [];
 
 before(async () => {
@@ -40,6 +42,16 @@ before(async () => {
       return Response.json({ access_token: "provider-token", user: { ...user, email_confirmed_at: "2026-12-05T00:00:00Z" } });
     }
     if (route === "token?grant_type=password") {
+      if (body.email === linkIdentity.email) {
+        return Response.json({
+          access_token: "provider-token",
+          user: {
+            ...linkIdentity,
+            email_confirmed_at: "2026-12-05T00:00:00Z",
+            ...(confirmationSent ? { confirmation_sent_at: "2026-12-04T23:57:00Z" } : {}),
+          },
+        });
+      }
       if (!verified) return Response.json({ error_code: "email_not_confirmed" }, { status: 400 });
       return Response.json({ access_token: "provider-token", user });
     }
@@ -90,4 +102,16 @@ test("Supabase signup requires a valid email code before granting a workspace se
 
   const oldToken = jwt.sign(data.user, process.env.JWT_SECRET);
   assert.equal((await auth("me", undefined, oldToken)).status, 401);
+});
+
+test("password sign-in provisions an account after a Supabase email confirmation link", async () => {
+  assert.equal((await auth("login", { email: linkIdentity.email, password })).status, 403);
+  assert.equal(getDb().prepare("SELECT id FROM users WHERE id=?").get(linkIdentity.id), undefined);
+
+  confirmationSent = true;
+  const login = await auth("login", { email: linkIdentity.email, password });
+  assert.equal(login.status, 200);
+  const { data } = await login.json();
+  assert.deepEqual(data.user, { id: linkIdentity.id, username: linkIdentity.email });
+  assert.equal((await auth("me", undefined, data.token)).status, 200);
 });

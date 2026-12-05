@@ -40,7 +40,7 @@ export default function LoginPage() {
         await api.post("/auth/" + action, body);
         setPassword("");
         setStep("verify");
-        setMessage("Check your email for the verification code.");
+        setMessage("Open the confirmation link in your email, then sign in. If you received a code, enter it here.");
         return;
       }
       const body = action === "verify" ? { email: identity, code } : credentials;
@@ -91,7 +91,7 @@ export default function LoginPage() {
           </label>
           {step === "verify" ? (
             <label className="block space-y-2 text-sm font-medium text-gray-700">
-              <span>Verification code</span>
+              <span>Verification code (if sent)</span>
               <input inputMode="numeric" autoComplete="one-time-code" value={code}
                 onChange={(event) => setCode(event.target.value)} required className={inputStyle} />
             </label>

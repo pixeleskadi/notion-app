@@ -83,7 +83,10 @@ async function useSupabase(req, res, operation) {
       !/^[0-9a-f-]{36}$/i.test(identity.id || "")) {
     return res.status(403).json({ error: "Verify your email before signing in." });
   }
-  if (operation === "verify") {
+  const confirmedByLink = operation === "login" &&
+    Number.isFinite(Date.parse(identity.confirmation_sent_at)) &&
+    Date.parse(identity.confirmation_sent_at) <= Date.parse(identity.email_confirmed_at);
+  if (operation === "verify" || confirmedByLink) {
     db.prepare("INSERT INTO users(id,username,password_hash) VALUES(?,?,'!') ON CONFLICT DO NOTHING")
       .run(identity.id, email);
   }
@@ -91,7 +94,7 @@ async function useSupabase(req, res, operation) {
     .get(identity.id, email);
   if (!user) return res.status(403).json({
     code: "email_not_confirmed",
-    error: "Complete email verification in this workspace before signing in.",
+    error: "Complete email verification before signing in.",
   });
   return startSession(res, user, provider);
 }

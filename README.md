@@ -30,9 +30,11 @@ The installer is written to `desktop/dist/`. The desktop client keeps the worksp
 
 ## Supabase email sign-in
 
-Use a dedicated Supabase Auth project and enable the Email provider with **Confirm email** enabled. Set the **Confirm signup** email template to include `{{ .Token }}` as the verification code. Configure custom SMTP for delivery to invited users. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and the comma-separated `SUPABASE_ALLOWED_EMAILS` on the API server. Use the publishable key. Each invited user creates an account with their email, enters the confirmation code, and uses their email and password for subsequent sign-ins.
+Use a dedicated Supabase Auth project and enable the Email provider with **Confirm email** enabled. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and the comma-separated `SUPABASE_ALLOWED_EMAILS` on the API server. Each invited user creates an account, opens the Supabase confirmation link, then signs in with their email and password. If a custom confirmation email includes `{{ .Token }}`, users can also enter that code in the app. Supabase's built-in mailer is limited to project team addresses. Configure custom SMTP to reach other invited users.
 
 The Auth option connects the existing workspace API to Supabase Auth. Workspace data and uploads still use the existing SQLite and filesystem storage. Before switching an existing installation to email sign-in, migrate its user IDs and access grants to the verified accounts.
+
+Deploy `supabase/functions/email-confirmed` and set the Supabase Auth Site URL to `https://<project-ref>.supabase.co/functions/v1/email-confirmed`. This return page directs desktop users back to the app after they follow the confirmation link.
 
 ## Install on Mac and Windows and share pages
 

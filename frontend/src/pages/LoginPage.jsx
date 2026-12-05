@@ -1,93 +1,126 @@
-import React, { useState } from "react";
-import { useAuth } from "../context/AuthContext";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
+import api from "../utils/api";
 
-const LoginPage = () => {
-  const { login } = useAuth();
+const inputStyle = "block w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900 focus:border-indigo-600 focus:outline-none";
+const titles = {
+  login: "Sign in to your workspace",
+  signup: "Create your workspace account",
+  verify: "Verify your email address",
+};
+const buttons = { login: "Sign in", signup: "Create account", verify: "Verify email" };
+
+export default function LoginPage() {
+  const { startSession } = useAuth();
   const navigate = useNavigate();
-  const { showToast } = useToast();
-  const [username, setUsername] = useState("");
+  const [identity, setIdentity] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [emailMode, setEmailMode] = useState(null);
+  const [step, setStep] = useState("login");
+  const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  useEffect(() => {
+    api.get("/auth/mode")
+      .then((res) => setEmailMode(res.data.data.email))
+      .catch(() => setError("Could not reach the workspace. Reload to try again."));
+  }, []);
+
+  async function submit(action) {
     setLoading(true);
     setError("");
-
-    const success = await login(username, password);
-    if (success) {
-      navigate("/home");
-    } else {
-      setError("Invalid username or password");
-      showToast("Invalid username or password", "error");
+    setMessage("");
+    const credentials = emailMode ? { email: identity, password } : { username: identity, password };
+    try {
+      if (action === "signup" || action === "resend") {
+        const body = action === "signup" ? credentials : { email: identity };
+        await api.post("/auth/" + action, body);
+        setPassword("");
+        setStep("verify");
+        setMessage("Check your email for the verification code.");
+        return;
+      }
+      const body = action === "verify" ? { email: identity, code } : credentials;
+      const result = await startSession("/auth/" + action, body);
+      if (result.ok) {
+        navigate("/home");
+      } else {
+        if (result.code === "email_not_confirmed") {
+          setStep("verify");
+          setPassword("");
+        }
+        setError(result.error || "Could not sign in. Try again.");
+      }
+    } catch (failure) {
+      setError(failure.response?.data?.error || "Could not reach the workspace. Try again.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  };
+  }
+
+  function switchMode() {
+    setStep(step === "login" ? "signup" : "login");
+    setError("");
+    setMessage("");
+    setPassword("");
+    setCode("");
+  }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+    <div className="min-h-screen grid place-items-center bg-gray-50 px-4">
       <div className="w-full max-w-xs space-y-6">
         <div className="text-center">
-          <h1 className="block text-3xl font-bold text-gray-900">
-            Personal Workspace
-          </h1>
-          <p className="mt-2 text-sm text-gray-600">
-            Sign in to your workspace
-          </p>
+          <h1 className="text-3xl font-bold text-gray-900">Personal Workspace</h1>
+          <p className="mt-2 text-sm text-gray-600">{titles[step]}</p>
         </div>
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label
-              htmlFor="username"
-              className="block text-sm font-medium text-gray-700 mb-2"
-            >
-              Username
-            </label>
+        <form onSubmit={(event) => { event.preventDefault(); submit(step); }} className="space-y-4">
+          <label className="block space-y-2 text-sm font-medium text-gray-700">
+            <span>{emailMode ? "Email" : "Username"}</span>
             <input
-              id="username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              type={emailMode ? "email" : "text"}
+              autoComplete={emailMode ? "email" : "username"}
+              value={identity}
+              onChange={(event) => setIdentity(event.target.value)}
+              readOnly={step === "verify"}
               required
-              className="block w-full rounded-md border-0 py-1.5 pl-1 pr-3 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+              className={inputStyle}
             />
-          </div>
-          <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-gray-700 mb-2"
-            >
-              Password
+          </label>
+          {step === "verify" ? (
+            <label className="block space-y-2 text-sm font-medium text-gray-700">
+              <span>Verification code</span>
+              <input inputMode="numeric" autoComplete="one-time-code" value={code}
+                onChange={(event) => setCode(event.target.value)} required className={inputStyle} />
             </label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="block w-full rounded-md border-0 py-1.5 pl-1 pr-3 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
-            />
-          </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
-            >
-              {loading ? "Signing in..." : "Sign in"}
+          ) : (
+            <label className="block space-y-2 text-sm font-medium text-gray-700">
+              <span>Password</span>
+              <input type="password" autoComplete={step === "signup" ? "new-password" : "current-password"}
+                minLength={step === "signup" ? 12 : undefined} value={password}
+                onChange={(event) => setPassword(event.target.value)} required className={inputStyle} />
+            </label>
+          )}
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+          {message && <p role="status" className="text-sm text-gray-600">{message}</p>}
+          <button type="submit" disabled={loading || emailMode === null}
+            className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
+            {loading ? "Please wait…" : buttons[step]}
+          </button>
+        </form>
+        {emailMode ? (
+          <div className="flex justify-center gap-4 text-sm text-indigo-600">
+            {step === "verify" && <button disabled={loading} type="button" onClick={() => submit("resend")}>Resend code</button>}
+            <button disabled={loading} type="button" onClick={switchMode}>
+              {step === "login" ? "Create an account" : "Back to sign in"}
             </button>
           </div>
-        </form>
-        <p className="text-center text-sm text-gray-500">
-          Use the account configured by your workspace owner.
-        </p>
+        ) : emailMode === false && (
+          <p className="text-center text-sm text-gray-500">Use the account configured by your workspace owner.</p>
+        )}
       </div>
     </div>
   );
-};
-
-export default LoginPage;
+}

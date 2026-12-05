@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const supabase = require("../services/supabaseAuth");
 function readToken(req) {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) return header.slice(7);
@@ -13,6 +14,11 @@ function authenticateToken(req, res, next) {
   if (!token) return res.status(401).json({ error: "Unauthorized" });
   try {
     const user = jwt.verify(token, process.env.JWT_SECRET);
+    const provider = supabase.config();
+    if ((provider?.origin || undefined) !== user.supabase ||
+        (provider && !provider.allowedEmails.includes(user.username))) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
     if (
       (require("../db/connection")
         .getDb()

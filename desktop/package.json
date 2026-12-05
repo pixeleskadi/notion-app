@@ -1,0 +1,34 @@
+{
+  "name": "personal-workspace-desktop",
+  "productName": "Personal Workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Windows desktop client for Personal Workspace",
+  "author": "Personal Workspace contributors",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "build": "node prepare.cjs && electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "express": "^4.22.2",
+    "http-proxy-middleware": "^3.0.5"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.pixeleskadi.personalworkspace",
+    "files": [
+      "main.cjs",
+      "workspace-server.cjs",
+      "bundle/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "Personal-Workspace-Setup-${version}.${ext}"
+    }
+  }
+}

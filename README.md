@@ -14,6 +14,26 @@ The backend port is bound to loopback by default. Use HTTPS and set `PUBLIC_APP_
 
 The upstream repository tracks a legacy `.env`. Use fresh credentials in `.env.local` and rotate any active credentials that were committed. The backend reads `backend/.env` for local development or receives its environment from Compose.
 
+## Windows desktop client
+
+The Windows client bundles the frontend and connects to a workspace API over HTTPS. The desktop package needs the API base URL, including any prefix before `/api`. To build a Windows x64 installer with Node.js 22.12 or later:
+
+```powershell
+npm ci --prefix frontend
+npm ci --prefix desktop
+npm run build --prefix frontend
+$env:WORKSPACE_API_URL = "https://workspace.example.com"
+npm run build --prefix desktop
+```
+
+The installer is written to `desktop/dist/`. The desktop client keeps the workspace session between launches until sign-out or session expiry. Downloads, public link sharing, and Google Calendar callbacks depend on the URLs your API host makes available.
+
+## Supabase email sign-in
+
+Use a dedicated Supabase Auth project and enable the Email provider with **Confirm email** enabled. Set the **Confirm signup** email template to include `{{ .Token }}` as the verification code. Configure custom SMTP for delivery to invited users. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and the comma-separated `SUPABASE_ALLOWED_EMAILS` on the API server. Use the publishable key. Each invited user creates an account with their email, enters the confirmation code, and uses their email and password for subsequent sign-ins.
+
+The Auth option connects the existing workspace API to Supabase Auth. Workspace data and uploads still use the existing SQLite and filesystem storage. Before switching an existing installation to email sign-in, migrate its user IDs and access grants to the verified accounts.
+
 ## Install on Mac and Windows and share pages
 
 Run one workspace server that both computers can reach at the same HTTPS address. If you use it from different networks, use an always-on host or a private network connection to the host. Each client connects to the same server and its SQLite volume.

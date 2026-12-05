@@ -22,7 +22,7 @@ api.interceptors.response.use(
   (error) => {
     const cached = offlineResponse(error);
     if (cached) return cached;
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && error.config?.url !== "/auth/login") {
       clearOfflineWorkspace();
       localStorage.removeItem("notion_token");
       if (!window.location.pathname.startsWith("/public/"))

@@ -10,6 +10,7 @@ const { getAccess } = require("./middleware/access");
 const changes = new EventEmitter();
 changes.setMaxListeners(100);
 function createApp() {
+  require("./services/supabaseAuth").config();
   const db = getDb();
   const app = express();
   app.disable("x-powered-by");
@@ -174,7 +175,7 @@ async function startServer() {
   if (process.env.GITHUB_BACKUP_ENABLED === "true")
     await backup.restoreBackup();
   const db = getDb();
-  require("./db/seed").runSeed(db);
+  if (!require("./services/supabaseAuth").config()) require("./db/seed").runSeed(db);
   const app = createApp();
   const server = app.listen(Number(process.env.PORT) || 3001, () =>
     console.log("Personal workspace backend is ready"),

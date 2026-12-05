@@ -28,11 +28,12 @@ export const PageProvider = ({ children }) => {
     return () => window.removeEventListener("workspace:changed", refresh);
   }, []);
 
-  const createPage = async (parentId, type) => {
+  const createPage = async (parentId, type, options = {}) => {
     const res = await api.post("/pages", {
       title: "Untitled",
       type,
       parent_id: parentId || null,
+      ...options,
     });
     const page = res.data.data;
     setPages((prev) => [...prev, page]);

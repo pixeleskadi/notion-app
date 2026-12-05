@@ -16,6 +16,10 @@ function runDatabaseSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_database_views_instance ON database_views(database_id,instance_id,position);
     CREATE TABLE IF NOT EXISTS database_templates (id TEXT PRIMARY KEY, database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, name TEXT NOT NULL, title TEXT NOT NULL DEFAULT 'Untitled', cells TEXT NOT NULL DEFAULT '{}', blocks TEXT NOT NULL DEFAULT '[]', icon TEXT, created_by TEXT REFERENCES users(id), updated_at TEXT DEFAULT (datetime('now')));
     CREATE TABLE IF NOT EXISTS database_forms (id TEXT PRIMARY KEY, database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, name TEXT NOT NULL, questions TEXT NOT NULL DEFAULT '[]', is_open INTEGER NOT NULL DEFAULT 1, created_by TEXT REFERENCES users(id), created_at TEXT DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS database_form_links (
+      form_id TEXT PRIMARY KEY REFERENCES database_forms(id) ON DELETE CASCADE,
+      token TEXT NOT NULL UNIQUE
+    );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_record_page_identity ON db_rows(page_id);
   `);
   // Idempotent migration: the first legacy property becomes the explicit title.

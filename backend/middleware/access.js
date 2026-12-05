@@ -41,6 +41,11 @@ function getAccess(db, userId, pageId, options = {}) {
       .get(cursor.parent_id);
   }
   if (blocked) level = "none";
+  if (level !== "none" && !options.skipRecordPolicy) {
+    const cap = require("../services/rowPolicies").restriction(db,userId,pageId,(databaseId) =>
+      getAccess(db,userId,databaseId,{...options,skipRecordPolicy:true}));
+    if (cap && rank[level] > rank[cap]) level = cap;
+  }
   return {
     level,
     canRead: rank[level] >= 1,

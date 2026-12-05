@@ -24,6 +24,7 @@ const VALID_TYPES = [
   "subpage",
   "columns",
   "inline_database",
+  "focus_timer",
   "table",
   "quote",
   "callout",

@@ -1,3 +1,4 @@
+import { clearBlockDraft, loadBlockDraft, storeBlockDraft } from "../../utils/offlineWorkspace.js";
 import React, { useEffect, useRef, useState } from "react";
 import {
   DndContext,
@@ -29,7 +30,7 @@ import {
 import { plainText, cloneBlockContent } from "./editorUtils";
 import { DocumentProvider } from "./DocumentContext";
 import api from "../../utils/api";
-import { createDocumentSaveQueue } from "./documentSaveQueue";
+import { canonicalBlocks, createDocumentSaveQueue } from "./documentSaveQueue";
 
 function ColumnDropZone({ blockId, visible }) {
   const { setNodeRef, isOver } = useDroppable({ id: `col::${blockId}` });
@@ -54,6 +55,7 @@ function SortableBlock({
   onTurnInto,
   onColor,
   onDuplicate,
+  onInsertBelow,
   onTableTrigger,
   focus,
   dragging,
@@ -73,16 +75,17 @@ function SortableBlock({
   return (
     <div
       id={`block-${block.id}`}
+      data-comment-block={block.id}
       ref={setNodeRef}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
         opacity: isDragging ? 0.2 : 1,
       }}
-      className={`group relative flex scroll-mt-24 items-start gap-1 rounded py-1 ${colorClasses(block.color)}`}
+      className={`group relative flex scroll-mt-24 items-start gap-1 rounded py-1 workspace-editor-block ${colorClasses(block.color)}`}
     >
       {canEdit && (
-        <div className="relative mt-1 shrink-0">
+        <div className="relative mt-1 shrink-0 workspace-editor-handle">
           <button
             type="button"
             {...attributes}
@@ -100,6 +103,7 @@ function SortableBlock({
               onTurnInto={(type) => onTurnInto(block.id, type)}
               onColor={(color) => onColor(block.id, color)}
               onDuplicate={() => onDuplicate(block.id)}
+              onInsertBelow={(type) => onInsertBelow(type, block.id)}
               onDelete={() => onDelete(block.id)}
               onClose={() => setMenu(false)}
             />
@@ -160,6 +164,7 @@ export default function BlockEditor({
   pageId,
   canEdit,
   publicContext = false,
+  remoteRevision,
 }) {
   const [picker, setPicker] = useState(false);
   const [activeId, setActiveId] = useState(null);
@@ -171,10 +176,13 @@ export default function BlockEditor({
   const mounted = useRef(true);
   const history = useRef({ past: [], future: [], lastTextAt: 0 });
   const [conflict, setConflict] = useState(false);
+  const acknowledged = useRef(blocks);
+  const [savedDraft, setSavedDraft] = useState(null);
   const saveQueue = useRef(null);
   if (!saveQueue.current)
     saveQueue.current = createDocumentSaveQueue({
       baseline: blocks,
+      allowMerge: true,
       read: () => api.get(`/pages/${pageId}/blocks`).then((r) => r.data),
       write: (snapshot, revision) =>
         api
@@ -190,11 +198,20 @@ export default function BlockEditor({
             })),
           })
           .then((r) => r.data),
-      onSaved: (snapshot, saved) => {
+      onSaved: (snapshot, saved, { merged, pending, draftConflict } = {}) => {
+        acknowledged.current = saved;
+        if (draftConflict) return;
+        if (current.current === snapshot || (merged && pending)) {
+          const next = pending ?? saved;
+          current.current = next;
+          if (mounted.current) setBlocks?.(next);
+        }
+        if (current.current === saved) clearBlockDraft(pageId);
+        else storeBlockDraft(pageId, { baseline:saved, draft:current.current });
         if (!mounted.current) return;
-        if (current.current === snapshot) {
-          current.current = saved;
-          setBlocks?.(saved);
+        if (merged) {
+          history.current = { past: [], future: [], lastTextAt: 0 };
+          tick((value) => value + 1);
         }
         setError("");
         setConflict(false);
@@ -223,6 +240,16 @@ export default function BlockEditor({
       mounted.current = false;
     };
   }, [pageId]);
+  useEffect(() => {
+    if (publicContext || !setBlocks || remoteRevision == null) return;
+    saveQueue.current.synchronize(() => current.current, (latest) => {
+      if (!mounted.current) return;
+      acknowledged.current = latest;
+      current.current = latest;
+      history.current = { past: [], future: [], lastTextAt: 0 };
+      setBlocks(latest);
+    }).catch(() => {});
+  }, [remoteRevision, pageId, publicContext]);
   useEffect(() => {
     const scroll = () => {
       let id;
@@ -257,7 +284,21 @@ export default function BlockEditor({
   };
   // Serialize full-document mutations. This prevents a slow earlier response
   // from overwriting newer text and makes column moves and undo atomic.
-  const persist = (snapshot) => saveQueue.current.enqueue(snapshot);
+  const persist = (snapshot) => {
+    storeBlockDraft(pageId, { baseline:acknowledged.current, draft:snapshot });
+    return saveQueue.current.enqueue(snapshot);
+  };
+  useEffect(() => {
+    if (!canEdit || publicContext) return;
+    const saved = loadBlockDraft(pageId);
+    if (saved?.draft && canonicalBlocks(saved.draft) !== canonicalBlocks(blocks)) setSavedDraft(saved);
+    const online = () => {
+      if (current.current !== acknowledged.current && canonicalBlocks(current.current) !== canonicalBlocks(acknowledged.current))
+        persist(current.current);
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [pageId, canEdit, publicContext]);
   const apply = (next, text = false) => {
     if (!canEdit) return;
     const now = Date.now();
@@ -448,7 +489,21 @@ export default function BlockEditor({
       }}
     >
       <div className="min-h-[200px] text-gray-800 dark:text-gray-200">
-        {canEdit && (
+        {savedDraft && <section className="my-2 border rounded p-2 text-sm" aria-label="Recover local draft">
+        <p>A draft from this browser is available.</p>
+        {canonicalBlocks(savedDraft.baseline) === canonicalBlocks(acknowledged.current) && <button className="underline mr-3" onClick={()=>{
+          current.current = savedDraft.draft;
+          setBlocks?.(savedDraft.draft);
+          persist(savedDraft.draft);
+          setSavedDraft(null);
+        }}>Restore and save draft</button>}
+        <button className="underline mr-3" onClick={()=>{
+          const url=URL.createObjectURL(new Blob([JSON.stringify(savedDraft.draft,null,2)],{type:"application/json"}));
+          const link=document.createElement("a");link.href=url;link.download="workspace-draft.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }}>Download draft</button>
+        <button className="underline" onClick={()=>setSavedDraft(null)}>Dismiss</button>
+      </section>}
+      {canEdit && (
           <div className="mb-3 flex items-center gap-3 text-xs text-gray-400">
             <button
               type="button"
@@ -546,6 +601,7 @@ export default function BlockEditor({
                 onTurnInto={turn}
                 onColor={color}
                 onDuplicate={duplicate}
+                onInsertBelow={create}
                 onTableTrigger={tableTrigger}
                 focus={block.id === focus}
                 dragging={!!activeId}

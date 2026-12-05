@@ -1,3 +1,4 @@
+import ProviderMap from "./ProviderMap";
 import React, { useRef, useState } from "react";
 import api from "../../utils/api";
 import {
@@ -68,6 +69,7 @@ export function TimelineView({
   properties,
   onOpen,
   onChange,
+  sourceId,
   readOnly,
   config = {},
 }) {
@@ -82,6 +84,21 @@ export function TimelineView({
     properties.find((p) => p.id === config.dateProperty) ||
     properties.find((p) => p.type === "date");
   const endProperty = properties.find((p) => p.id === config.endDateProperty);
+  const [plan,setPlan]=useState(null);
+  const [scheduleError,setScheduleError]=useState("");
+  const [scheduling,setScheduling]=useState(false);
+  const updateSchedule=async(apply=false)=>{
+    setScheduling(true);setScheduleError("");
+    try {
+      const {data}=await api.post(`/databases/${sourceId}/dependency-schedule`,{
+        dependencyProperty:config.dependencyProperty,dateProperty:date?.id,endDateProperty:endProperty?.id,
+        apply,preview:plan?.preview,
+      });
+      setPlan(apply ? null : data.data);
+      if(apply) window.dispatchEvent(new CustomEvent("database:changed",{detail:{databaseId:sourceId}}));
+    } catch(error){setScheduleError(error.response?.data?.error || error.message);}
+    finally{setScheduling(false);}
+  };
   const dayMs = 86400000;
   const offset = (d) => (d.getTime() - anchor.getTime()) / dayMs;
   const shift = (delta) =>
@@ -151,6 +168,15 @@ export function TimelineView({
           Drag a bar's right edge to change its end date.
         </span>
       </div>
+      {!readOnly && sourceId && config.dependencyProperty && <div className="py-2">
+        <button disabled={scheduling} className="db-button" onClick={()=>updateSchedule()}>Preview dependency schedule</button>
+        {scheduleError && <p role="alert" className="db-error">{scheduleError}</p>}
+        {plan && <div className="p-3 border rounded">
+          <p>{plan.changes.length ? `${plan.changes.length} dates would shift` : "Dates meet all visible dependencies."}</p>
+          <ul>{plan.changes.slice(0,20).map((change)=><li key={change.id}>{change.title}: {change.start} → {change.end}</li>)}</ul>
+          {!!plan.changes.length && <button disabled={scheduling} className="db-button db-primary" onClick={()=>updateSchedule(true)}>Apply dates</button>}
+        </div>}
+      </div>}
       <div className="overflow-x-auto">
         <div className="db-timeline">
           <div className="db-timeline-row db-muted">
@@ -451,6 +477,10 @@ export function MapView({ rows, properties, config = {}, onOpen }) {
       Number.isFinite(Number(v.lon))
     );
   });
+  const [provider,setProvider]=useState(null);
+  const [showTiles,setShowTiles]=useState(false);
+  useEffect(()=>{api.get("/locations/config").then(({data})=>setProvider(data.data)).catch(()=>{})},[]);
+  const places=pinned.map((row)=>({...row.cells[place.id],id:row.id,title:rowTitle(row,properties),row}));
   return (
     <div>
       <div className="db-toolbar">
@@ -471,7 +501,11 @@ export function MapView({ rows, properties, config = {}, onOpen }) {
           −
         </button>
       </div>
-      {!place ? (
+      {provider?.tiles && <button type="button" className="db-button mb-2" onClick={()=>setShowTiles((visible)=>!visible)}>
+        {showTiles ? "Use coordinate grid" : "Load map tiles"}
+      </button>}
+      {showTiles && provider?.tiles && <ProviderMap config={provider} places={places} onOpen={onOpen}/>}
+      {showTiles ? null : !place ? (
         <p className="db-empty">Add a Place property to plot locations.</p>
       ) : (
         <div className="db-map">
@@ -552,8 +586,7 @@ export function MapView({ rows, properties, config = {}, onOpen }) {
         </div>
       )}
       <p className="db-notice">
-        Coordinates are entered in the Place property. This map does not send
-        addresses to a geocoding service.
+        Place coordinates can be entered manually or selected from a configured location provider.
       </p>
       {pinned.map((row) => (
         <button

@@ -253,6 +253,18 @@ export function FormsPanel({
   canSubmit,
   onSubmitted,
 }) {
+  const [links, setLinks] = useState({});
+  const linkAction = async (form, action) => {
+    const path = `/databases/${dbId}/forms/${form.id}/link`;
+    setError("");
+    try {
+      if (action === "delete") {
+        await api.delete(path); setLinks((current) => ({...current, [form.id]:null})); return;
+      }
+      const result = await (action === "get" ? api.get(path) : api.put(path));
+      setLinks((current) => ({...current, [form.id]:result.data.data?.token ?? null}));
+    } catch (e) { setError(apiError(e)); }
+  };
   const [forms, setForms] = useState([]);
   const [editing, setEditing] = useState(null);
   const [answering, setAnswering] = useState(null);
@@ -543,6 +555,12 @@ export function FormsPanel({
                   </button>
                   {canManage && (
                     <>
+                      {links[f.id] ? <>
+                        <input aria-label={`Public link for ${f.name}`} readOnly value={window.location.origin + "/forms/" + links[f.id]} onFocus={(event) => event.target.select()} />
+                        <button className="db-button" onClick={() => linkAction(f,"delete")}>Disable public link</button>
+                      </> : links[f.id] === null ? <button className="db-button" disabled={!f.open} onClick={() => {
+                        if (confirm("Allow anyone with the link to submit responses?")) linkAction(f,"put");
+                      }}>Create public link</button> : <button className="db-button" onClick={() => linkAction(f,"get")}>Public link</button>}
                       <button
                         className="db-button"
                         onClick={() => configure(f)}

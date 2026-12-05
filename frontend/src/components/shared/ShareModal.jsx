@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Globe, Lock, Users, Copy, Check } from "lucide-react";
 import api from "../../utils/api";
 
@@ -30,6 +30,25 @@ const ShareModal = ({ pageId, page, setPage, onClose }) => {
   const [error, setError] = useState("");
   const canManage = !!page?.access?.canManage;
 
+  const [grants, setGrants] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [person, setPerson] = useState("");
+  const [role, setRole] = useState("view");
+  const [grantBusy, setGrantBusy] = useState(false);
+  const grantUrl = `/permissions/${pageId}/permissions`;
+  const refreshGrants = async () => setGrants((await api.get(grantUrl)).data.data);
+  useEffect(() => {
+    if (!canManage) return;
+    Promise.all([refreshGrants(), api.get("/auth/users").then((r) => setUsers(r.data.data))])
+      .catch((e) => setError(e.response?.data?.error || e.message));
+  }, [pageId, canManage]);
+  const changeGrant = async (change) => {
+    setError(""); setGrantBusy(true);
+    try { await change(); await refreshGrants(); }
+    catch (e) { setError(e.response?.data?.error || e.message); }
+    finally { setGrantBusy(false); }
+  };
+  const roleOptions = <><option value="view">Can view</option><option value="comment">Can comment</option><option value="edit">Can edit</option><option value="full">Full access</option></>;
   const publicUrl = `${window.location.origin}/public/${pageId}`;
 
   const save = async (val) => {
@@ -59,7 +78,7 @@ const ShareModal = ({ pageId, page, setPage, onClose }) => {
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl w-full max-w-sm mx-4"
+        className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-800">
@@ -134,6 +153,27 @@ const ShareModal = ({ pageId, page, setPage, onClose }) => {
           ))}
         </div>
 
+        {canManage && <section className="p-4 border-t space-y-2" aria-label="Direct access">
+          <h2 className="font-medium">Direct access</h2>
+          {grants.map((grant) => <div key={grant.id} className="flex flex-wrap items-center gap-2">
+            <span className="flex-1">{grant.username}</span>
+            <select aria-label={`Role for ${grant.username}`} disabled={grantBusy} value={grant.level} onChange={(e) => {
+              const level=e.target.value;
+              changeGrant(() => api.post(grantUrl,{user_id:grant.user_id,level}));
+            }}>{roleOptions}</select>
+            <button disabled={grantBusy} onClick={() => changeGrant(() => api.delete(`${grantUrl}/${grant.user_id}`))}>Remove</button>
+          </div>)}
+          <form className="flex flex-wrap gap-2" onSubmit={(e) => {
+            e.preventDefault();
+            changeGrant(async () => { await api.post(grantUrl,{user_id:person,level:role}); setPerson(""); });
+          }}>
+            <select aria-label="Workspace member" value={person} onChange={(e)=>setPerson(e.target.value)}><option value="">Add a person</option>
+              {users.filter((user)=>user.id!==page?.owner_id && !grants.some((g)=>g.user_id===user.id)).map((user)=><option key={user.id} value={user.id}>{user.username}</option>)}
+            </select>
+            <select aria-label="Access level" value={role} onChange={(e)=>setRole(e.target.value)}>{roleOptions}</select>
+            <button disabled={!person || grantBusy}>Grant access</button>
+          </form>
+        </section>}
         {sharing === "public" && (
           <div className="px-4 pb-4">
             <div className="flex items-center gap-2 p-2 bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">

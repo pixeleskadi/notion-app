@@ -298,6 +298,9 @@ export default function ViewSettings({
                 </label>
               ))}
             </div>
+            {draft.type === "calendar" && <>{choose("Recurrence rule", "recurrenceProperty", ["text"])}
+              <p className="db-muted">Examples: weekly, daily every 2 count 10, monthly until 2027-12-31.</p></>}
+            {draft.type === "timeline" && choose("Predecessor relation", "dependencyProperty", ["relation"])}
             {["chart", "dashboard"].includes(draft.type) && (
               <>
                 <label>

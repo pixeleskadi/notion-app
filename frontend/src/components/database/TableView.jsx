@@ -163,6 +163,7 @@ export default function TableView({
                       </button>
                     )}
                     <CellEditor
+                      compactDate
                       property={p}
                       value={
                         row.cells?.[p.id] ??

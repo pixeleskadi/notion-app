@@ -8,7 +8,8 @@ function indexReferences(db, pageId, blocks) {
         refs.push([blockId, m[1], "mention"]);
     } else if (Array.isArray(value)) value.forEach((v) => walk(v, blockId));
     else if (value && typeof value === "object") {
-      if (value.pageId) refs.push([blockId, value.pageId, "page"]);
+      if (value.pageId || value.subPageId)
+        refs.push([blockId, value.pageId || value.subPageId, "page"]);
       if (value.databaseId) refs.push([blockId, value.databaseId, "database"]);
       if (value.sourcePageId)
         refs.push([blockId, value.sourcePageId, "synced"]);

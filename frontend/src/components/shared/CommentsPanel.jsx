@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../../utils/api";
 import { useAuth } from "../../context/AuthContext";
-export default function CommentsPanel({ pageId, onClose }) {
+export default function CommentsPanel({ pageId, onClose, annotation, onClearAnnotation }) {
   const { user } = useAuth();
   const [comments, setComments] = useState([]),
     [access, setAccess] = useState({}),
@@ -48,6 +48,7 @@ export default function CommentsPanel({ pageId, onClose }) {
       <p className="whitespace-pre-wrap break-words text-sm my-2">
         {c.content}
       </p>
+      {c.selected_text && <blockquote className="border-l-2 pl-2 text-sm text-gray-500 break-words">{c.selected_text}</blockquote>}
       {c.block_id && (
         <a
           className="text-xs text-blue-600"
@@ -158,13 +159,16 @@ export default function CommentsPanel({ pageId, onClose }) {
                 await api.post(`/pages/${pageId}/comments`, {
                   content: text,
                   parent_id: reply?.id || null,
-                  block_id: reply?.block_id || null,
+                  block_id: reply?.block_id || annotation?.blockId || null,
+                  selected_text: !reply ? annotation?.text || null : null,
                 });
                 setText("");
                 setReply(null);
+                onClearAnnotation?.();
               });
             }}
           >
+            {annotation && !reply && <div className="my-2 text-sm"><blockquote className="border-l-2 pl-2 break-words">{annotation.text}</blockquote><button type="button" className="underline" onClick={onClearAnnotation}>Remove selection</button></div>}
             {reply && (
               <p className="text-xs mb-2">
                 Replying to {reply.username}{" "}

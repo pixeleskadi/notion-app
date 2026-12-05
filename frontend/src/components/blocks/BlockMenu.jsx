@@ -1,13 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { RefreshCw, Paintbrush, Link2, Copy, Trash2, ChevronRight } from 'lucide-react';
+import { RefreshCw, Paintbrush, Link2, Copy, Trash2, ChevronRight, Plus } from 'lucide-react';
 import { TURN_INTO_TYPES, BLOCK_COLORS } from '../../utils/blockContent';
+import BlockTypePicker from "./BlockTypePicker";
 import { useToast } from '../../context/ToastContext';
 
 const TYPE_LABEL = Object.fromEntries(TURN_INTO_TYPES.map(t => [t.type, t.label]));
 
 // Notion-style block context menu — opened by clicking (not dragging) the
 // drag handle. Flyout submenus for Turn into / Color, matching the reference.
-const BlockMenu = ({ block, pageId, onTurnInto, onColor, onDuplicate, onDelete, onClose }) => {
+const BlockMenu = ({ block, pageId, onTurnInto, onColor, onDuplicate, onDelete, onInsertBelow, onClose }) => {
   const [submenu, setSubmenu] = useState(null); // 'turnInto' | 'color' | null
   const ref = useRef(null);
   const { showToast } = useToast();
@@ -36,6 +37,18 @@ const BlockMenu = ({ block, pageId, onTurnInto, onColor, onDuplicate, onDelete, 
       <p className="px-3 pt-1 pb-1.5 text-[10px] font-medium uppercase tracking-wide text-gray-400">
         {TYPE_LABEL[block.type] || block.type}
       </p>
+
+      {onInsertBelow && (
+        <div className="relative">
+          <button type="button" onClick={() => setSubmenu(submenu === "insert" ? null : "insert")}
+            className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800">
+            <Plus size={13} /> Insert below
+          </button>
+          {submenu === "insert" && <div className="relative mx-1 my-1">
+            <BlockTypePicker onCreate={onInsertBelow} onClose={onClose} />
+          </div>}
+        </div>
+      )}
 
       {/* Turn into */}
       <div className="relative">

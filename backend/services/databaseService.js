@@ -103,6 +103,9 @@ function can(db, userId, pageId, action = "read", options = {}) {
   if (!access[key]) fail("Insufficient access", 403);
   return access;
 }
+function canReadRecordHistory(db, userId, pageId) {
+  return getAccess(db, userId, pageId, {includeTrashed:true}).canRead;
+}
 function ensureDatabase(db, id) {
   const page = db
     .prepare("SELECT * FROM pages WHERE id=? AND type='database'")
@@ -516,7 +519,7 @@ function deleteProperty(db, databaseId, id) {
     db.prepare("DELETE FROM db_properties WHERE id=?").run(id);
   })();
 }
-function writeCells(db, userId, databaseId, rowId, input) {
+function writeCells(db, userId, databaseId, rowId, input, { jobOrigin, creating } = {}) {
   const updates = validateCells(db, userId, databaseId, input);
   const props = properties(db, databaseId);
   return db.transaction(() => {
@@ -524,9 +527,12 @@ function writeCells(db, userId, databaseId, rowId, input) {
       .prepare("SELECT * FROM db_rows WHERE id=? AND database_id=?")
       .get(rowId, databaseId);
     if (!row) fail("Item not found", 404);
-    can(db, userId, row.page_id, "edit");
+    // A shared source may allow a member to create a record before assignment.
+    can(db, userId, row.page_id, "edit", { skipRecordPolicy: creating === true });
     const cells = json(row.cells);
     const next = { ...cells, ...updates, __lastEditedBy: userId };
+    if (jobOrigin) next.__jobOrigin = jobOrigin;
+    else delete next.__jobOrigin;
     for (const p of props.filter(
       (p) =>
         p.type === "relation" &&
@@ -630,13 +636,13 @@ function aggregate(values, kind, total = values.length) {
       fail("Invalid aggregation");
   }
 }
-function readRows(db, userId, databaseId, { includeArchived = false } = {}) {
+function readRows(db, userId, databaseId, { includeArchived = false, candidates = null } = {}) {
   const props = properties(db, databaseId);
   const all = db
     .prepare(
-      `SELECT r.*,p.title AS page_title,p.icon,p.cover_url,p.owner_id,p.trashed_at,p.archived_at FROM db_rows r JOIN pages p ON p.id=r.page_id WHERE r.database_id=? ORDER BY r.position,r.created_at,r.id`,
+      `SELECT r.*,p.title AS page_title,p.icon,p.cover_url,p.owner_id,p.trashed_at,p.archived_at FROM db_rows r JOIN pages p ON p.id=r.page_id WHERE r.database_id=? ${candidates ? " AND " + candidates.sql : ""} ORDER BY r.position,r.created_at,r.id`,
     )
-    .all(databaseId);
+    .all(databaseId, ...(candidates?.parameters || []));
   const visible = all.filter(
     (r) =>
       !r.trashed_at &&
@@ -681,6 +687,19 @@ function readRows(db, userId, databaseId, { includeArchived = false } = {}) {
         raw,
         propCache.get(row.database_id) || props,
         {
+          id: row.page_id,
+          person: (id) => typeof id === "string" && userId ? db.prepare("SELECT username FROM users WHERE id=?").get(id) : null,
+          relatedProperty: (id, name) => {
+            const target = typeof id === "string" ? rawCache.get(id) : null;
+            if (!target || !getAccess(db, userId, target.page_id).canRead ||
+                !(propCache.get(row.database_id) || props).some((definition) =>
+                  definition.type === "relation" &&
+                  definition.config.targetDatabaseId === target.database_id &&
+                  resolve(row, definition, chain).includes(id))) return null;
+            if (!propCache.has(target.database_id)) propCache.set(target.database_id, properties(db, target.database_id));
+            const definition = propCache.get(target.database_id).find((candidate) => candidate.id === name || candidate.name === name);
+            return definition ? resolve(target, definition, chain) : null;
+          },
           resolve: (id) => {
             const def = (propCache.get(row.database_id) || props).find(
               (x) => x.id === id,
@@ -847,8 +866,10 @@ function createRow(db, userId, databaseId, body = {}) {
         );
       }
     }
-    writeCells(db, userId, databaseId, rowId, cells);
-    return readRows(db, userId, databaseId).find((r) => r.id === rowId);
+    writeCells(db, userId, databaseId, rowId, cells, { creating: true });
+    const record = readRows(db, userId, databaseId).find((r) => r.id === rowId);
+    if (!record) fail("Assign this item to yourself in a permitted Person field",403);
+    return record;
   })();
 }
 function getRecordByPage(db, userId, pageId) {
@@ -1010,6 +1031,7 @@ function query(db, userId, databaseId, body = {}) {
       fail("Invalid sort");
   let rows = readRows(db, userId, sourceId, {
     includeArchived: !!body.includeArchived,
+    candidates: require("../db/queryIndex").numericCandidates(filters, props, sourceId, filterOp),
   }).filter((r) => matches(r, filters));
   if (body.search) {
     const q = String(body.search).toLowerCase();
@@ -1095,6 +1117,7 @@ function viewJSON(v) {
   };
 }
 module.exports = {
+  canReadRecordHistory,
   TYPES,
   COMPUTED,
   LAYOUTS,

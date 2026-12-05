@@ -15,6 +15,8 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
+  MoreHorizontal,
+  Filter,
 } from "lucide-react";
 import api from "../../utils/api";
 import {
@@ -69,6 +71,7 @@ export default function DatabaseSurface({
   const [newViewName, setNewViewName] = useState("");
   const [newLayout, setNewLayout] = useState("table");
   const [addingView, setAddingView] = useState(false);
+  const [showDatabaseTools, setShowDatabaseTools] = useState(false);
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const view = views.find((v) => v.id === selectedView) || views[0];
@@ -387,6 +390,7 @@ export default function DatabaseSurface({
     onRowClick: openRow,
     onNewRow: createRow,
     onCellChange: changeCell,
+    sourceId,
     onCellsChange: changeCells,
     onChange: changeCell,
     readOnly: !canEdit,
@@ -394,17 +398,15 @@ export default function DatabaseSurface({
   if (loading)
     return <div className="db-surface db-loader">Loading database…</div>;
   return (
-    <section className="db-surface" aria-label={database?.title || "Database"}>
+    <section className={`db-surface ${compact ? "db-embedded" : ""}`} aria-label={database?.title || "Database"}>
       {compact && (
-        <div className="flex items-center gap-2 py-2">
-          <button
-            className="font-medium"
-            onClick={() => navigate(`/databases/${dbId}`)}
-          >
-            {database?.icon || "▦"} {database?.title || "Database"}
+        <header className="db-embedded-heading">
+          <h3>{database?.title || "Database"}</h3>
+          <button type="button" className="db-button" onClick={() => navigate(`/databases/${dbId}`)}
+            aria-label="Open source database" title="Open source database">
+            <ExternalLink size={14} />
           </button>
-          <ExternalLink size={12} />
-        </div>
+        </header>
       )}
       {error && (
         <div role="alert" className="db-error flex gap-2">
@@ -419,11 +421,12 @@ export default function DatabaseSurface({
           <div key={v.id} className="flex items-center gap-0">
             <button
               className={`db-button ${v.id === view?.id ? "active" : ""}`}
+              aria-pressed={v.id === view?.id}
               onClick={() => activate(v.id)}
             >
               {v.name}
             </button>
-            {canManage && v.id === view?.id && (
+            {canManage && (!compact || showDatabaseTools) && v.id === view?.id && (
               <>
                 <button
                   title="Move view left"
@@ -492,22 +495,28 @@ export default function DatabaseSurface({
           style={{ maxWidth: 220 }}
         />
         {view && (
-          <button className="db-button" onClick={() => setPanel("view")}>
-            <Settings2 size={13} /> View settings
+          <button type="button" className="db-button" onClick={() => setPanel("view")}
+            aria-label="View settings and filters">
+            {compact ? <Filter size={13} /> : <Settings2 size={13} />}
+            {compact ? "Filter & sort" : "View settings"}
           </button>
         )}
-        {canManageSource && (
+        {compact && (
+          <button type="button" className="db-button" onClick={() => setShowDatabaseTools((show) => !show)}
+            aria-label="Database tools" title="Database tools" aria-expanded={showDatabaseTools}>
+            <MoreHorizontal size={15} />
+          </button>
+        )}
+        {(!compact || showDatabaseTools) && canManageSource && (
           <button className="db-button" onClick={() => setPanel("properties")}>
             Properties
           </button>
         )}
-        <button className="db-button" onClick={() => setPanel("templates")}>
-          Templates
-        </button>
-        <button className="db-button" onClick={() => setPanel("forms")}>
-          Forms
-        </button>
-        {canManage && (
+        {(!compact || showDatabaseTools) && <>
+          <button className="db-button" onClick={() => setPanel("templates")}>Templates</button>
+          <button className="db-button" onClick={() => setPanel("forms")}>Forms</button>
+        </>}
+        {(!compact || showDatabaseTools) && canManage && (
           <button className="db-button" onClick={() => setPanel("sources")}>
             Sources
           </button>
@@ -534,8 +543,8 @@ export default function DatabaseSurface({
           </button>
         )}
       </div>
-      {canManage && view && (
-        <div className="flex gap-2 py-2 items-center">
+      {canManage && view && (!compact || showDatabaseTools) && (
+        <div className="flex flex-wrap gap-2 py-2 items-center">
           <span className="db-muted">Source:</span>
           <select
             aria-label="View data source"

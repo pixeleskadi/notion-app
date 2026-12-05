@@ -30,6 +30,8 @@ export const buildContentForType = (type, html) => {
       return html;
     case "equation":
       return { expression: stripTags(html) };
+    case "focus_timer":
+      return { minutes: 25 };
     case "columns":
       return {
         columns: [

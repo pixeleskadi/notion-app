@@ -1,3 +1,5 @@
+import InstallWorkspace from "../components/shared/InstallWorkspace";
+import { offlineEnabled, setOfflineWorkspace } from "../utils/offlineWorkspace.js";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Sidebar from "../components/layout/Sidebar";
@@ -5,6 +7,16 @@ import api from "../utils/api";
 import { useAuth } from "../context/AuthContext";
 import { usePages } from "../context/PageContext";
 export default function SettingsPage() {
+  const [offline, setOffline] = useState(offlineEnabled);
+  async function toggleOffline(enabled) {
+    setOfflineWorkspace(enabled);
+    setOffline(offlineEnabled());
+    if (enabled) {
+      try { await Promise.all([api.get("/auth/me"),api.get("/pages")]); }
+      catch { setError("Could not cache workspace metadata. Try again while online."); }
+    }
+
+  }
   const [calendar, setCalendar] = useState(null),
     [trash, setTrash] = useState([]),
     [error, setError] = useState(""),
@@ -60,6 +72,7 @@ export default function SettingsPage() {
             {error}
           </p>
         )}
+        <InstallWorkspace />
         <section className="border rounded-xl p-5 mb-6">
           <h2 className="text-xl font-semibold">Google Calendar</h2>
           <p className="text-sm text-gray-500 my-3">
@@ -128,6 +141,10 @@ export default function SettingsPage() {
           >
             Download workspace ZIP
           </button>
+          <div className="py-4">
+            <label><input type="checkbox" checked={offline} onChange={(event)=>toggleOffline(event.target.checked)}/> Save recently viewed workspace content on this device</label>
+            <p className="text-sm text-gray-500">Opened pages and pending block edits can be recovered offline. Disable this on shared devices. Signing out clears the stored content.</p>
+          </div>
           <h3 className="font-semibold mt-6 mb-2">Trash</h3>
           <p className="text-sm text-gray-500 mb-3">
             Pages remain recoverable here. Restore a parent before its child

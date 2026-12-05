@@ -14,6 +14,8 @@ const ImportModal = ({ onClose }) => {
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [tables,setTables]=useState([]);
+  const [table,setTable]=useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const inputRef = useRef(null);
@@ -21,11 +23,13 @@ const ImportModal = ({ onClose }) => {
 
   const handleFile = (f) => {
     if (!f) return;
-    if (!f.name.endsWith(".zip")) {
-      setError("Please upload a .zip file exported from Notion.");
+    if (!/\.(zip|html|docx|pdf|csv|sqlite|sqlite3|db)$/i.test(f.name)) {
+      setError("Choose ZIP, HTML, DOCX, PDF, CSV or SQLite.");
       return;
     }
     setFile(f);
+    setTables([]);
+    setTable("");
     setError(null);
     setResult(null);
   };
@@ -43,13 +47,20 @@ const ImportModal = ({ onClose }) => {
 
     const formData = new FormData();
     formData.append("file", file);
+    if (table) formData.append("table",table);
 
     try {
+      if (/\.(?:sqlite3?|db)$/i.test(file.name) && !tables.length) {
+        const res=await api.post("/import/sqlite-tables",formData);
+        const names=res.data.data;
+        if(!names.length)throw new Error("No ordinary tables were found.");
+        setTables(names);setTable(names[0]);return;
+      }
       const res = await api.post("/import", formData);
       setResult(res.data.data);
       await refetch(); // Refresh sidebar
     } catch (e) {
-      setError(e.message);
+      setError(e.response?.data?.error || e.message);
     } finally {
       setLoading(false);
     }
@@ -71,7 +82,7 @@ const ImportModal = ({ onClose }) => {
               Import workspace
             </h2>
             <p className="text-xs text-gray-400 mt-0.5">
-              Upload a workspace backup or Notion Markdown & CSV ZIP
+              Workspace ZIP, HTML, DOCX, PDF, CSV or SQLite
             </p>
           </div>
           <button
@@ -112,7 +123,7 @@ const ImportModal = ({ onClose }) => {
               <input
                 ref={inputRef}
                 type="file"
-                accept=".zip"
+                accept=".zip,.html,.docx,.pdf,.csv,.sqlite,.sqlite3,.db"
                 className="hidden"
                 onChange={(e) => handleFile(e.target.files[0])}
               />
@@ -129,7 +140,7 @@ const ImportModal = ({ onClose }) => {
               ) : (
                 <div>
                   <p className="text-sm text-gray-500 dark:text-gray-400">
-                    Drop your workspace ZIP here
+                    Drop a supported file here
                   </p>
                   <p className="text-xs text-gray-400 mt-1">
                     or click to browse
@@ -139,6 +150,7 @@ const ImportModal = ({ onClose }) => {
             </div>
           )}
 
+          {!result && !!tables.length && <label className="block text-sm">Table to import <select value={table} onChange={(event)=>setTable(event.target.value)}>{tables.map((name)=><option key={name}>{name}</option>)}</select></label>}
           {/* Error */}
           {error && (
             <div className="flex items-start gap-2 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg p-3 text-sm">
@@ -197,7 +209,7 @@ const ImportModal = ({ onClose }) => {
                   Importing...
                 </span>
               ) : (
-                "Import"
+                file && /\.(?:sqlite3?|db)$/i.test(file.name) && !tables.length ? "Inspect tables" : "Import"
               )}
             </button>
             <button

@@ -18,6 +18,10 @@ import PublicPageView from "./pages/PublicPageView";
 import SettingsPage from "./pages/SettingsPage";
 import GoogleCalendarPage from "./pages/GoogleCalendarPage";
 
+import PublicFormPage from "./pages/PublicFormPage";
+import InboxPage from "./pages/InboxPage";
+import KnowledgeGraphPage from "./pages/KnowledgeGraphPage";
+
 const ProtectedLayout = () => {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
@@ -37,11 +41,14 @@ const App = () => {
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/forms/:token" element={<PublicFormPage />} />
             <Route path="/public/:id" element={<PublicPageView />} />
             <Route element={<ProtectedLayout />}>
               <Route path="/" element={<Navigate to="/home" replace />} />
               <Route path="/home" element={<HomePage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/inbox" element={<InboxPage />} />
+              <Route path="/graph" element={<KnowledgeGraphPage />} />
               <Route path="/calendar" element={<GoogleCalendarPage />} />
               <Route path="/pages/:id" element={<PageView />} />
               <Route path="/databases/:id" element={<DatabaseView />} />

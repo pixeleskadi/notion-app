@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import api from "../utils/api";
+import { clearOfflineWorkspace } from "../utils/offlineWorkspace.js";
 
 const AuthContext = createContext();
 
@@ -33,6 +34,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await api.post("/auth/login", { username, password });
       const { token, user } = res.data.data;
+      clearOfflineWorkspace();
       localStorage.setItem("notion_token", token);
       setUser(user);
       return true;
@@ -57,6 +59,7 @@ export const AuthProvider = ({ children }) => {
       await api.post("/auth/logout");
     } catch {}
     localStorage.removeItem("notion_token");
+    clearOfflineWorkspace();
     setUser(null);
     window.location.href = "/login";
   };

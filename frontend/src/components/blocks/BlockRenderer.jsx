@@ -15,6 +15,7 @@ import SubPageBlock from "./SubPageBlock";
 import ColumnsBlock from "./ColumnsBlock";
 import InlineDatabaseBlock from "./InlineDatabaseBlock";
 import TableBlock from "./TableBlock";
+import FocusTimerBlock from "./FocusTimerBlock";
 import {
   QuoteBlock,
   CalloutBlock,
@@ -44,6 +45,7 @@ const MAP = {
   columns: ColumnsBlock,
   inline_database: InlineDatabaseBlock,
   table: TableBlock,
+  focus_timer: FocusTimerBlock,
   quote: QuoteBlock,
   callout: CalloutBlock,
   equation: EquationBlock,

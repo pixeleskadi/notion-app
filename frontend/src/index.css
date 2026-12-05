@@ -91,3 +91,14 @@
   max-width: 100%;
   height: auto;
 }
+
+@media (max-width: 767px) {
+  #root:has(#workspace-navigation) .ml-60,
+  #root:has(#workspace-navigation) .ml-64 {
+    margin-left: 0;
+    padding-top: 3rem;
+  }
+  .db-dialog { max-height: 88dvh; max-width: calc(100vw - 1rem); }
+  .db-dialog header { flex-wrap: wrap; }
+  input, select, textarea { max-width: 100%; }
+}

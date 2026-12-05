@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { MoreHorizontal, Plus } from "lucide-react";
 import BlockRenderer from "./BlockRenderer";
 import BlockTypePicker from "./BlockTypePicker";
 import { buildContentForType, colorClasses } from "../../utils/blockContent";
@@ -11,9 +12,13 @@ export default function NestedBlocks({
   pageId,
   publicContext,
   depth = 0,
+  column = false,
+  moveTargets = [],
+  onMove,
 }) {
   const [picker, setPicker] = useState(false);
   const [focused, setFocused] = useState(null);
+  const [insertAfter, setInsertAfter] = useState(null);
   if (depth > 12)
     return (
       <p className="text-sm text-red-600">Maximum nesting depth reached.</p>
@@ -38,6 +43,7 @@ export default function NestedBlocks({
     onChange(next);
     setFocused(id);
     setPicker(false);
+    setInsertAfter(null);
   };
   const update = (id, content) =>
     canEdit &&
@@ -58,23 +64,20 @@ export default function NestedBlocks({
           className={`group/nested relative scroll-mt-24 ${colorClasses(b.color)}`}
         >
           {canEdit && (
-            <div className="mb-1 flex gap-2 text-xs text-gray-400 opacity-0 group-focus-within/nested:opacity-100 group-hover/nested:opacity-100">
-              <button
-                aria-label="Move nested block up"
-                onClick={() => reorder(i, -1)}
-                disabled={i === 0}
-              >
-                ↑
-              </button>
-              <button
-                aria-label="Move nested block down"
-                onClick={() => reorder(i, 1)}
-                disabled={i === blocks.length - 1}
-              >
-                ↓
-              </button>
-              <button onClick={() => remove(b.id)}>Delete block</button>
-            </div>
+            <details className="workspace-nested-menu">
+              <summary aria-label="Nested block actions"><MoreHorizontal size={15} /></summary>
+              <div>
+                <button onClick={() => setInsertAfter(b.id)}>Insert below</button>
+                <button disabled={i === 0} onClick={() => reorder(i, -1)}>Move up</button>
+                <button disabled={i === blocks.length - 1} onClick={() => reorder(i, 1)}>Move down</button>
+                {moveTargets.map(({ id, label }) => (
+                  <button key={id} onClick={() => onMove(b.id, id)}>Move to {label}</button>
+                ))}
+                <button onClick={() => remove(b.id)}>Delete block</button>
+                {insertAfter === b.id && <BlockTypePicker onCreate={(type) => add(type, i)}
+                  onClose={() => setInsertAfter(null)} />}
+              </div>
+            </details>
           )}
           <BlockRenderer
             block={b}
@@ -153,9 +156,9 @@ export default function NestedBlocks({
           <button
             type="button"
             onClick={() => setPicker((x) => !x)}
-            className="py-1 text-xs text-gray-400"
+            className="workspace-column-add"
           >
-            + Add nested block
+            <Plus size={13} /> {column ? "Add block here" : "Add nested block"}
           </button>
           {picker && (
             <BlockTypePicker

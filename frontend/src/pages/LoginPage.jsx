@@ -32,7 +32,7 @@ const LoginPage = () => {
       <div className="w-full max-w-xs space-y-6">
         <div className="text-center">
           <h1 className="block text-3xl font-bold text-gray-900">
-            Notion Clone
+            Personal Workspace
           </h1>
           <p className="mt-2 text-sm text-gray-600">
             Sign in to your workspace

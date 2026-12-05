@@ -8,14 +8,22 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: LIMIT_BYTES, files: 1, fields: 5 },
 });
-router.post("/", authenticateToken, upload.single("file"), (req, res, next) => {
+router.post("/sqlite-tables",authenticateToken,upload.single("file"),(req,res)=>{
+  if (!req.file || req.file.size>16*1024*1024) return res.status(400).json({error:"Choose a SQLite snapshot under 16 MB"});
+  res.json({data:require("../services/tabularImport").inspectSQLite(req.file.buffer)});
+});
+router.post("/", authenticateToken, upload.single("file"), async (req, res, next) => {
   if (!req.file)
     return res
       .status(400)
-      .json({ error: "Upload a workspace or Notion Markdown/CSV ZIP file" });
+      .json({ error: "Upload a workspace ZIP, HTML, DOCX or PDF file" });
   try {
     res.json({
-      data: importArchive(getDb(), req.user.id, req.file.buffer, dataDir),
+      data: /\.zip$/i.test(req.file.originalname) ?
+        importArchive(getDb(),req.user.id,req.file.buffer,dataDir) :
+        /\.(?:csv|sqlite|sqlite3|db)$/i.test(req.file.originalname) ?
+          require("../services/tabularImport").importTabular(getDb(),req.user.id,req.file,dataDir,req.body?.table) :
+          await require("../services/documents").importDocument(getDb(),req.user.id,req.file),
     });
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message });

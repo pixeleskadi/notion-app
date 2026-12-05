@@ -18,6 +18,7 @@ const CoverImage = ({
   pageId,
   position = 50,
   onPosition,
+  className = "",
 }) => {
   const [showPicker, setShowPicker] = useState(false);
   const [customUrl, setCustomUrl] = useState("");
@@ -42,10 +43,10 @@ const CoverImage = ({
   if (!coverUrl && !canEdit) return null;
 
   return (
-    <div className="relative w-full group/cover">
+    <div className={`relative w-full group/cover ${className}`}>
       {coverUrl ? (
         <>
-          <div className="w-full h-44 overflow-hidden">
+          <div className="workspace-cover-image w-full h-44 overflow-hidden">
             <img
               style={{ objectPosition: `center ${position}%` }}
               src={coverUrl}
@@ -54,7 +55,7 @@ const CoverImage = ({
             />
           </div>
           {canEdit && onPosition && (
-            <label className="block px-4 text-xs text-gray-500">
+            <label className="workspace-cover-position px-4 text-xs text-gray-500">
               Cover position
               <input
                 aria-label="Cover position"
@@ -62,13 +63,13 @@ const CoverImage = ({
                 min="0"
                 max="100"
                 defaultValue={position}
-                onMouseUp={(e) => onPosition(Number(e.target.value))}
+                onPointerUp={(e) => onPosition(Number(e.target.value))}
                 onKeyUp={(e) => onPosition(Number(e.target.value))}
               />
             </label>
           )}
           {canEdit && (
-            <div className="absolute top-3 right-4 opacity-0 group-hover/cover:opacity-100 transition-opacity flex gap-2">
+            <div className="absolute top-3 right-4 opacity-0 group-hover/cover:opacity-100 group-focus-within/cover:opacity-100 transition-opacity flex gap-2">
               <button
                 onClick={() => setShowPicker(true)}
                 className="flex items-center gap-1 px-2 py-1 text-xs bg-black/40 hover:bg-black/60 text-white rounded"

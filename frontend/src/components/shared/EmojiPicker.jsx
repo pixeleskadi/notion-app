@@ -1,73 +1,87 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from "react";
 
-const EMOJI_CATEGORIES = {
-  'Smileys': ['😀','😂','😍','🥰','😎','🤔','😴','🥳','😭','😱','🤩','🥺','😇','🤗','😤','😏'],
-  'Nature': ['🌸','🌺','🌻','🌹','🍀','🌿','🍃','🌲','🌊','🔥','⭐','🌈','❄️','🌙','☀️','🌸'],
-  'Food': ['🍕','🍔','🍣','🍜','🍦','🎂','🍎','🍊','🍋','🍇','🍓','🥑','🍺','☕','🧃','🍵'],
-  'Activities': ['⚽','🏀','🎮','🎯','🏆','🎸','🎨','📚','✈️','🚀','🎭','🎪','🏋️','🤸','🎲','🎰'],
-  'Objects': ['💡','🔑','📱','💻','📷','🎁','📌','📎','🔧','💎','📝','🗂️','📊','🗓️','⏰','🔔'],
-  'Symbols': ['❤️','💙','💚','💛','💜','🖤','💯','✅','⚡','🔴','🟢','🔵','⚪','🟡','🟣','⭕'],
-};
+const SEARCH_LIMIT = 240;
+const emojiInput = /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u20e3]/u;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-const EmojiPicker = ({ current, onSelect, onClose }) => {
-  const [category, setCategory] = useState('Smileys');
-  const [search, setSearch] = useState('');
+export default function EmojiPicker({ current, onSelect, onClose }) {
+  const [groups, setGroups] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [category, setCategory] = useState("Smileys & Emotion");
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(SEARCH_LIMIT);
   const ref = useRef(null);
+  const grid = useRef(null);
+  const input = search.trim();
+  const words = input.toLowerCase().split(/\s+/).filter(Boolean);
+  const displayed = groups ? (input
+    ? Object.values(groups).flat().filter(([glyph, name]) =>
+        glyph === input || words.every((word) => name.toLowerCase().includes(word)))
+    : groups[category] || []) : [];
+  const pastedEmoji = emojiInput.test(input) && [...segmenter.segment(input)].length === 1;
+  const choose = (emoji) => { onSelect(emoji); onClose(); };
 
   useEffect(() => {
-    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    let active = true;
+    import("../../data/emoji17.json")
+      .then((module) => { if (active) setGroups(module.default); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const outside = (event) => { if (!ref.current?.contains(event.target)) onClose(); };
+    const escape = (event) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
   }, [onClose]);
 
-  const allEmojis = Object.values(EMOJI_CATEGORIES).flat();
-  const displayed = search
-    ? allEmojis.filter(e => e.includes(search))
-    : EMOJI_CATEGORIES[category];
-
   return (
-    <div ref={ref}
-      className="absolute z-50 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 shadow-2xl w-72 overflow-hidden">
-      {/* Search */}
-      <div className="p-2 border-b border-gray-100 dark:border-gray-800">
-        <input value={search} onChange={e => setSearch(e.target.value)}
-          placeholder="Search emoji..."
-          className="w-full text-sm bg-gray-50 dark:bg-gray-800 rounded px-2 py-1 outline-none text-gray-700 dark:text-gray-300 placeholder-gray-400" />
-      </div>
-
-      {/* Categories */}
-      {!search && (
-        <div className="flex gap-1 px-2 py-1.5 border-b border-gray-100 dark:border-gray-800 overflow-x-auto">
-          {Object.keys(EMOJI_CATEGORIES).map(cat => (
-            <button key={cat} onClick={() => setCategory(cat)}
-              className={`text-xs px-2 py-0.5 rounded whitespace-nowrap transition-colors
-                ${category === cat ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
-              {cat}
-            </button>
-          ))}
-        </div>
+    <div ref={ref} role="dialog" aria-label="Choose page emoji"
+      className="absolute z-50 w-72 max-w-[calc(100vw-3rem)] overflow-hidden rounded-xl border border-gray-200 bg-white p-2 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+      <input type="search" autoFocus value={search} aria-label="Search emoji by name or paste emoji"
+        placeholder="Search or paste an emoji"
+        className="w-full rounded bg-gray-100 px-2 py-1.5 text-sm dark:bg-gray-800"
+        onChange={(event) => { setSearch(event.target.value); setLimit(SEARCH_LIMIT); if (grid.current) grid.current.scrollTop = 0; }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (pastedEmoji || displayed.length)) {
+            event.preventDefault();
+            choose(pastedEmoji ? input : displayed[0][0]);
+          }
+        }} />
+      {!input && groups && (
+        <select value={category} aria-label="Emoji category"
+          className="my-2 w-full rounded bg-gray-100 p-1.5 text-xs dark:bg-gray-800"
+          onChange={(event) => { setCategory(event.target.value); setLimit(SEARCH_LIMIT); if (grid.current) grid.current.scrollTop = 0; }}>
+          {Object.keys(groups).map((group) => <option key={group}>{group}</option>)}
+        </select>
       )}
-
-      {/* Emoji grid */}
-      <div className="grid grid-cols-8 gap-0.5 p-2 max-h-48 overflow-y-auto">
-        {displayed.map((emoji, i) => (
-          <button key={i} onClick={() => { onSelect(emoji); onClose(); }}
-            className={`text-xl p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors
-              ${emoji === current ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-blue-400' : ''}`}>
-            {emoji}
-          </button>
+      {pastedEmoji && (
+        <button className="my-1 w-full rounded p-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+          onClick={() => choose(input)}>Use {input}</button>
+      )}
+      <div ref={grid} className="grid max-h-52 grid-cols-8 gap-0.5 overflow-y-auto py-1">
+        {displayed.slice(0, limit).map(([emoji, name]) => (
+          <button key={emoji} type="button" title={name} aria-label={name} aria-pressed={emoji === current}
+            className="rounded p-0.5 text-xl hover:bg-gray-100 aria-pressed:bg-green-100 dark:hover:bg-gray-800 dark:aria-pressed:bg-green-900"
+            onClick={() => choose(emoji)}>{emoji}</button>
         ))}
+        {displayed.length > limit && (
+          <button className="col-span-8 rounded p-2 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
+            onClick={() => setLimit((value) => value + SEARCH_LIMIT)}>Show more emoji</button>
+        )}
+        {(!groups || (!displayed.length && !pastedEmoji)) && (
+          <p className="col-span-8 p-2 text-xs" role="status">
+            {failed ? "Emoji list is unavailable. You can still paste an emoji." : groups ? "No matching emoji." : "Loading emoji…"}
+          </p>
+        )}
       </div>
-
-      {/* Remove icon option */}
-      <div className="px-2 pb-2">
-        <button onClick={() => { onSelect(''); onClose(); }}
-          className="w-full text-xs text-gray-400 hover:text-red-400 py-1 rounded hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-          Remove icon
-        </button>
-      </div>
+      {current && <button className="w-full rounded p-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
+        onClick={() => choose("")}>Remove icon</button>}
     </div>
   );
-};
-
-export default EmojiPicker;
+}

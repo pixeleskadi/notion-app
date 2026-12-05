@@ -27,6 +27,7 @@ const ALLOWED_BLOCKS = new Set([
   "subpage",
   "columns",
   "inline_database",
+  "focus_timer",
   "table",
   "quote",
   "callout",
@@ -738,7 +739,7 @@ function imageType(data) {
     return ["image/webp", ".webp"];
   return null;
 }
-function importArchive(db, userId, buffer, dataDir) {
+function importArchive(db, userId, buffer, dataDir, { rootId } = {}) {
   if (!db.prepare("SELECT id FROM users WHERE id=?").get(userId))
     fail("Unknown importing user");
   const files = readArchive(buffer),
@@ -897,6 +898,8 @@ function importArchive(db, userId, buffer, dataDir) {
       "groupBy",
       "dateProperty",
       "endDateProperty",
+      "recurrenceProperty",
+      "dependencyProperty",
       "coverProperty",
       "valueProperty",
       "titleProperty",
@@ -1267,7 +1270,7 @@ function importArchive(db, userId, buffer, dataDir) {
     warnings.push(
       "All imported pages are private and owned by you. Sharing grants, users, sessions and external credentials are never imported.",
     );
-    return { ...outcome, warnings: [...new Set(warnings)], errors: [] };
+    return { ...outcome, ...(rootId ? { rootId: pageIds.get(rootId) } : {}), warnings: [...new Set(warnings)], errors: [] };
   } catch (e) {
     for (const filename of written) {
       try {

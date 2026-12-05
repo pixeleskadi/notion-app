@@ -264,6 +264,7 @@ function runSchema(db) {
   for (const [name, definition] of Object.entries({
     parent_id: "TEXT",
     block_id: "TEXT",
+    selected_text: "TEXT",
     resolved_at: "TEXT",
     updated_at: "TEXT",
     reactions: "TEXT NOT NULL DEFAULT '{}'",
@@ -281,6 +282,11 @@ function runSchema(db) {
       "ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0",
     );
   require("./databaseSchema").runDatabaseSchema(db);
+  require("./searchSchema").installSearch(db);
+  require("./queryIndex").installQueryIndex(db);
+  require("./historySchema").installHistory(db);
+  require("../services/jobs").installJobs(db);
+  require("../services/rowPolicies").installRowPolicies(db);
 }
 
 module.exports = { runSchema };

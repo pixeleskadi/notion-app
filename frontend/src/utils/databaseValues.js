@@ -92,11 +92,11 @@ export const prettyValue = (value, property) => {
       .join(", ");
   if (typeof value === "object")
     return (
-      value.label ||
+      value.formulaText ?? (value.label ||
       value.name ||
       (value.lat != null && value.lon != null
         ? `${value.lat}, ${value.lon}`
-        : JSON.stringify(value))
+        : JSON.stringify(value)))
     );
   return String(value);
 };

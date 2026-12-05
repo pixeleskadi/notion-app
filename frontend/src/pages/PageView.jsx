@@ -21,8 +21,10 @@ import CoverImage from "../components/shared/CoverImage";
 import VersionHistoryPanel from "../components/shared/VersionHistoryPanel";
 import CommentsPanel from "../components/shared/CommentsPanel";
 import Breadcrumb from "../components/shared/Breadcrumb";
+import PagePresence from "../components/blocks/PagePresence";
 import PageActions, { Backlinks } from "../components/shared/PageActions";
 import RowProperties from "../components/database/RowProperties";
+import "./workspaceCanvas.css";
 
 const PageView = () => {
   const { id: pageId } = useParams();
@@ -41,6 +43,25 @@ const PageView = () => {
   const [showComments, setShowComments] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const titleRef = useRef(null);
+  const [remoteRevision, setRemoteRevision] = useState(null);
+  const [annotation, setAnnotation] = useState(null);
+  const [selectedText,setSelectedText] = useState(null);
+  const bodyRef = useRef(null);
+  useEffect(()=>setRemoteRevision(null),[pageId]);
+  useEffect(() => {
+    const watch = () => {
+      const selection=window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) {setSelectedText(null);return;}
+      const start=selection.anchorNode?.parentElement;
+      const end=selection.focusNode?.parentElement;
+      const block=start?.closest("[data-comment-block]");
+      const text=selection.toString().trim().slice(0,1000);
+      setSelectedText(block && bodyRef.current?.contains(block) && block.contains(end) && text ?
+        {blockId:block.dataset.commentBlock,text} : null);
+    };
+    document.addEventListener("selectionchange",watch);
+    return ()=>document.removeEventListener("selectionchange",watch);
+  },[pageId]);
 
   useEffect(() => {
     setLoading(true);
@@ -108,25 +129,26 @@ const PageView = () => {
     return (
       <div className="flex h-screen">
         <Sidebar />
-        <div className="ml-60 flex-1 flex items-center justify-center">
+        <div className="ml-64 flex-1 flex items-center justify-center">
           <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
         </div>
       </div>
     );
 
   return (
-    <div className="flex h-screen bg-white dark:bg-gray-950">
+    <div className="flex h-dvh workspace-canvas">
       <Sidebar />
-      <div className="ml-60 flex-1 overflow-y-auto">
+      <div className="ml-64 min-w-0 flex-1 overflow-y-auto">
         {/* Top bar */}
-        <div className="sticky top-0 z-10 flex items-center justify-between px-8 py-2 bg-white/80 dark:bg-gray-950/80 backdrop-blur border-b border-gray-100 dark:border-gray-800">
+        <div className="workspace-page-bar sticky z-10 flex flex-wrap items-center justify-between gap-2">
           {/* Breadcrumb */}
           <Breadcrumb pages={pages} currentPage={page} />
 
           {/* Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               onClick={handleWidthToggle}
+              disabled={!canEdit}
               title={
                 page?.full_width
                   ? "Switch to centered width"
@@ -172,6 +194,7 @@ const PageView = () => {
         {/* Cover image */}
         <CoverImage
           pageId={pageId}
+          className="workspace-cover"
           position={page?.cover_position}
           onPosition={(value) =>
             api
@@ -193,7 +216,7 @@ const PageView = () => {
         )}
         {/* Page content */}
         <div
-          className={`mx-auto px-8 py-10 transition-all ${page?.full_width ? "max-w-full" : "max-w-3xl"} ${page?.small_text ? "text-sm" : ""}`}
+          className={`workspace-sheet ${page?.full_width ? "workspace-sheet-wide" : ""} ${page?.cover_url ? "workspace-sheet-covered" : ""} ${page?.small_text ? "text-sm" : ""}`}
           style={{
             fontFamily:
               page?.font === "serif"
@@ -204,10 +227,11 @@ const PageView = () => {
           }}
         >
           {/* Icon */}
-          <div className="relative inline-block mb-3">
+          <div className="workspace-page-icon relative inline-block">
             <button
               onClick={() => canEdit && setShowEmojiPicker((v) => !v)}
               className={`text-5xl leading-none ${canEdit ? "hover:opacity-70 cursor-pointer transition-opacity" : ""}`}
+              aria-label={canEdit ? "Change page icon" : "Page icon"}
               title={canEdit ? "Click to change icon" : ""}
             >
               {page?.icon || "📄"}
@@ -229,7 +253,9 @@ const PageView = () => {
             contentEditable={canEdit}
             suppressContentEditableWarning
             onBlur={handleTitleBlur}
-            className="text-4xl font-bold text-gray-900 dark:text-gray-50 mb-8 outline-none empty:before:content-['Untitled'] empty:before:text-gray-300"
+            role="heading"
+            aria-level={1}
+            className="workspace-page-title outline-none empty:before:content-['Untitled']"
             style={{ minHeight: "2.5rem" }}
           >
             {page?.title}
@@ -245,13 +271,22 @@ const PageView = () => {
             }
           />
           {/* Blocks */}
+          {selectedText && page?.access?.canComment && <button
+            className="text-sm underline mt-2"
+            onPointerDown={(event)=>event.preventDefault()}
+            onClick={()=>{setAnnotation(selectedText);setShowComments(true)}}
+          >Comment on selection</button>}
+          <PagePresence pageId={pageId} root={bodyRef} onRemoteChange={setRemoteRevision} />
+          <div ref={bodyRef}>
           <BlockEditor
             key={`${pageId}:${editorEpoch}`}
+            remoteRevision={remoteRevision}
             blocks={blocks}
             setBlocks={setBlocks}
             pageId={pageId}
             canEdit={canEdit}
           />
+          </div>
         </div>
       </div>
 
@@ -271,7 +306,7 @@ const PageView = () => {
         />
       )}
       {showComments && (
-        <CommentsPanel pageId={pageId} onClose={() => setShowComments(false)} />
+        <CommentsPanel pageId={pageId} annotation={annotation} onClearAnnotation={()=>setAnnotation(null)} onClose={() => {setShowComments(false);setAnnotation(null)}} />
       )}
       {showHistory && (
         <VersionHistoryPanel

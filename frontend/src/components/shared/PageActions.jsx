@@ -70,13 +70,13 @@ export default function PageActions({ page, setPage }) {
               try {
                 const r = await api.post(`/pages/${page.id}/duplicate`);
                 await refetch();
-                navigate(`/pages/${r.data.data.id}`);
+                navigate(`/${r.data.data.type === "database" ? "databases" : "pages"}/${r.data.data.id}`);
               } catch (e) {
                 setError(e.response?.data?.error || e.message);
               }
             }}
           >
-            Duplicate page
+            Duplicate page and subpages
           </button>
           {a.canEdit && (
             <>
@@ -112,6 +112,21 @@ export default function PageActions({ page, setPage }) {
               </button>
             </>
           )}
+          <label className="block">Export page
+            <select aria-label="Export page format" className="w-full border rounded bg-transparent" value="" onChange={async(event)=>{
+              const format=event.target.value;
+              if(!format)return;
+              try {
+                const response=await api.get(`/export/page/${page.id}/${format}`,{responseType:"blob"});
+                const link=document.createElement("a");
+                const url=URL.createObjectURL(response.data);
+                link.href=url;link.download=(page.title || "workspace-page") + "." + format;link.click();
+                setTimeout(()=>URL.revokeObjectURL(url),1000);
+              } catch (error) {setError(error.message);}
+            }}>
+              <option value="">Choose a format</option><option value="html">HTML</option><option value="docx">Word (.docx)</option><option value="pdf">PDF</option>
+            </select>
+          </label>
           <button className="block" onClick={() => window.print()}>
             Print / save PDF
           </button>

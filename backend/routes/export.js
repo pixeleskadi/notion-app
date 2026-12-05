@@ -1,109 +1,18 @@
 const express = require("express");
 const { getDb, dataDir } = require("../db/connection");
 const { authenticateToken } = require("../middleware/auth");
-const { getAccess } = require("../middleware/access");
-const { blockText } = require("../utils/sanitize");
-const AdmZip = require("adm-zip");
-const fs = require("fs");
-const path = require("path");
-const router = express.Router(),
-  db = getDb();
-router.use(authenticateToken);
-router.get("/workspace", (req, res) => {
-  const pages = db
-    .prepare("SELECT * FROM pages ORDER BY created_at")
-    .all()
-    .filter(
-      (p) => getAccess(db, req.user.id, p.id, { includeTrashed: true }).canRead,
-    );
-  const ids = new Set(pages.map((p) => p.id));
-  const blocks = db
-    .prepare("SELECT * FROM blocks ORDER BY position,id")
-    .all()
-    .filter((b) => ids.has(b.page_id));
-  const sources = db
-    .prepare("SELECT * FROM database_sources")
-    .all()
-    .filter((s) => ids.has(s.page_id));
-  const sourceIds = new Set(sources.map((s) => s.id));
-  const assets = db
-    .prepare("SELECT * FROM assets")
-    .all()
-    .filter(
-      (a) => a.owner_id === req.user.id || (a.page_id && ids.has(a.page_id)),
-    );
-  const withoutCreator = ({ created_by, ...record }) => record;
-  const archive = {
-    format: "personal-workspace-v1",
-    exportedAt: new Date().toISOString(),
-    pages: pages.map(({ owner_id, ...p }) => p),
-    blocks,
-    sources,
-    container_sources: db
-      .prepare("SELECT * FROM container_sources")
-      .all()
-      .filter((s) => ids.has(s.container_id) && sourceIds.has(s.source_id)),
-    properties: db
-      .prepare("SELECT * FROM db_properties")
-      .all()
-      .filter((p) => ids.has(p.database_id)),
-    rows: db
-      .prepare("SELECT * FROM db_rows")
-      .all()
-      .filter((r) => ids.has(r.page_id) && ids.has(r.database_id)),
-    views: db
-      .prepare("SELECT * FROM database_views")
-      .all()
-      .filter((v) => ids.has(v.database_id) && sourceIds.has(v.source_id))
-      .map(withoutCreator),
-    templates: db
-      .prepare("SELECT * FROM database_templates")
-      .all()
-      .filter((t) => ids.has(t.database_id))
-      .map(withoutCreator),
-    forms: db
-      .prepare("SELECT * FROM database_forms")
-      .all()
-      .filter((f) => ids.has(f.database_id))
-      .map(withoutCreator),
-    assets: assets.map(({ owner_id, ...a }) => a),
-    comments: db
-      .prepare(
-        "SELECT c.*,u.username AS author FROM comments c JOIN users u ON u.id=c.user_id",
-      )
-      .all()
-      .filter((c) => ids.has(c.page_id))
-      .map(({ user_id, ...c }) => c),
-  };
-  const zip = new AdmZip();
-  zip.addFile("workspace.json", Buffer.from(JSON.stringify(archive, null, 2)));
-  for (const p of pages) {
-    const text = blocks
-      .filter((b) => b.page_id === p.id)
-      .map((b) => {
-        let c;
-        try {
-          c = JSON.parse(b.content);
-        } catch {
-          c = b.content;
-        }
-        return blockText(c);
-      })
-      .join("\n\n");
-    zip.addFile(
-      `pages/${p.id}.md`,
-      Buffer.from("# " + p.title + "\n\n" + text),
-    );
-  }
-  for (const a of assets) {
-    if (!/^[a-z0-9-]+\.[a-z0-9]{1,8}$/i.test(a.filename)) continue;
-    const file = path.join(dataDir, "images", a.filename);
-    if (fs.existsSync(file))
-      zip.addFile("images/" + a.filename, fs.readFileSync(file));
-  }
-  res
-    .attachment("personal-workspace.zip")
-    .type("application/zip")
-    .send(zip.toBuffer());
+const { workspaceArchive } = require("../services/workspaceArchive");
+const router = express.Router();
+const { requirePageAccess } = require("../middleware/access");
+router.get("/workspace", authenticateToken, (req, res) => {
+  res.attachment("personal-workspace.zip").type("application/zip")
+    .send(workspaceArchive(getDb(), dataDir, req.user.id));
+});
+router.get("/page/:id/:format", authenticateToken, requirePageAccess("read"), async (req,res,next) => {
+  try {
+    const {format}=req.params;
+    const result=await require("../services/documents").exportDocument(getDb(),req.page,req.user.id,format);
+    res.attachment("workspace-page."+format).set("Content-Security-Policy","default-src 'none'; sandbox").type(result.mime).send(result.bytes);
+  } catch (error) { next(error); }
 });
 module.exports = router;

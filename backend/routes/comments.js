@@ -17,7 +17,7 @@ router.get("/:id/comments", requirePageAccess("read"), (req, res) =>
   res.json({ data: read(req.params.id) }),
 );
 router.post("/:id/comments", requirePageAccess("comment"), (req, res) => {
-  const { content, parent_id = null, block_id = null } = req.body;
+  const { content, parent_id = null, block_id = null, selected_text = null } = req.body;
   if (typeof content !== "string" || !content.trim() || content.length > 5000)
     return res
       .status(400)
@@ -36,10 +36,18 @@ router.post("/:id/comments", requirePageAccess("comment"), (req, res) => {
       .get(block_id, req.params.id)
   )
     return res.status(400).json({ error: "Invalid block" });
+  if (selected_text !== null && (!block_id || typeof selected_text !== "string" || !selected_text.trim() || selected_text.length > 1000))
+    return res.status(400).json({error:"Select 1–1000 characters in a block"});
   const id = uuid();
-  db.prepare(
-    "INSERT INTO comments(id,page_id,user_id,content,parent_id,block_id)VALUES(?,?,?,?,?,?)",
-  ).run(id, req.params.id, req.user.id, content.trim(), parent_id, block_id);
+  db.transaction(() => {
+    db.prepare("INSERT INTO comments(id,page_id,user_id,content,parent_id,block_id,selected_text) VALUES(?,?,?,?,?,?,?)")
+      .run(id,req.params.id,req.user.id,content.trim(),parent_id,block_id,selected_text?.trim() ?? null);
+    const replyTo = parent_id && db.prepare("SELECT user_id FROM comments WHERE id=?").get(parent_id)?.user_id;
+    for (const recipient of new Set([replyTo,req.page.owner_id])) {
+      if (recipient && recipient!==req.user.id && getAccess(db,recipient,req.params.id).canRead)
+        require("../services/jobs").notify(db, recipient, req.params.id, parent_id ? "New reply on a workspace page" : "New comment on your page");
+    }
+  })();
   res.status(201).json({ data: read(req.params.id).find((c) => c.id === id) });
 });
 router.patch(

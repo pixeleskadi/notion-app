@@ -1,6 +1,6 @@
 const express = require("express");
 const { v4: uuid } = require("uuid");
-const { getDb } = require("../db/connection");
+const { getDb, dataDir } = require("../db/connection");
 const { authenticateToken } = require("../middleware/auth");
 const {
   getAccess,
@@ -9,6 +9,7 @@ const {
 } = require("../middleware/access");
 const { safeUrl } = require("../utils/sanitize");
 const { snapshotPage } = require("./versions");
+const { createDashboardStarter } = require("../services/dashboardStarter");
 const router = express.Router();
 const db = getDb();
 const parse = (s) => {
@@ -68,9 +69,12 @@ router.post("/", (req, res) => {
     type = "page",
     parent_id = null,
     icon = null,
+    template,
   } = req.body;
   if (typeof title !== "string" || !["page", "database"].includes(type))
     return res.status(400).json({ error: "Invalid page" });
+  if (template !== undefined && (template !== "dashboard" || type !== "page"))
+    return res.status(400).json({ error: "Invalid page template" });
   if (parent_id && !getAccess(db, req.user.id, parent_id).canEdit)
     return res.status(403).json({ error: "Cannot create a page here" });
   if (
@@ -81,22 +85,28 @@ router.post("/", (req, res) => {
     return res
       .status(400)
       .json({ error: "Create database items through the database New action" });
-  const id = uuid();
-  db.transaction(() => {
+  const insertPage = (name, pageType, parent, pageIcon) => {
+    const pageId = uuid();
     db.prepare(
       "INSERT INTO pages(id,title,type,parent_id,owner_id,icon)VALUES(?,?,?,?,?,?)",
-    ).run(id, title.trim() || "Untitled", type, parent_id, req.user.id, icon);
-    if (type === "database") {
+    ).run(pageId, name, pageType, parent, req.user.id, pageIcon);
+    if (pageType === "database") {
       db.prepare(
         "INSERT INTO db_properties(id,database_id,name,type,config,position,is_title)VALUES(?,?,'Name','text','{}',0,1)",
-      ).run(uuid(), id);
+      ).run(uuid(), pageId);
       db.prepare(
         "INSERT INTO database_sources(id,page_id,name)VALUES(?,?,?)",
-      ).run(id, id, title);
+      ).run(pageId, pageId, name);
       db.prepare(
         "INSERT INTO container_sources(container_id,source_id)VALUES(?,?)",
-      ).run(id, id);
+      ).run(pageId, pageId);
     }
+    return pageId;
+  };
+  const id = db.transaction(() => {
+    const pageId = insertPage(title.trim() || "Untitled", type, parent_id, icon);
+    if (template === "dashboard") createDashboardStarter(db, pageId);
+    return pageId;
   })();
   res
     .status(201)
@@ -285,55 +295,24 @@ router.post(
   },
 );
 router.post("/:id/duplicate", requirePageAccess("read"), (req, res) => {
-  const source = req.page;
-  if (source.type === "database")
-    return res
-      .status(400)
-      .json({ error: "Use a database template to duplicate item content" });
-  const id = uuid();
-  db.transaction(() => {
-    db.prepare(
-      "INSERT INTO pages(id,title,type,icon,cover_url,owner_id)VALUES(?,?,?,?,?,?)",
-    ).run(
-      id,
-      `${source.title} (copy)`,
-      "page",
-      source.icon,
-      source.cover_url,
-      req.user.id,
-    );
-    const original = db
-      .prepare("SELECT * FROM blocks WHERE page_id=?")
-      .all(source.id)
-      .map((b) => ({ ...b, content: parse(b.content) }));
-    const blocks = require("../services/databaseService").cloneTemplateBlocks(
-      original,
-    );
-    for (const b of blocks)
-      db.prepare(
-        "INSERT INTO blocks(id,page_id,type,content,color,position,parent_block_id)VALUES(?,?,?,?,?,?,?)",
-      ).run(
-        b.id,
-        id,
-        b.type,
-        JSON.stringify(b.content),
-        b.color,
-        b.position,
-        b.parent_block_id || null,
-      );
-    require("../services/references").indexReferences(
-      db,
-      id,
-      db.prepare("SELECT * FROM blocks WHERE page_id=?").all(id),
-    );
-  })();
-  res
-    .status(201)
-    .json({
-      data: response(
-        db.prepare("SELECT * FROM pages WHERE id=?").get(id),
-        req.user.id,
-      ),
-    });
+  const { workspaceArchive } = require("../services/workspaceArchive");
+  const { importArchive } = require("../services/importService");
+  const root = req.page;
+  const selection = new Set();
+  const queue = [root.id];
+  const children = db.prepare("SELECT id FROM pages WHERE parent_id=?");
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
+    if (selection.has(id) || !getAccess(db, req.user.id, id).canRead) continue;
+    selection.add(id);
+    if (selection.size > 5000) return res.status(400).json({error:"Duplicate a smaller subtree"});
+    if (req.body?.includeChildren !== false || root.type === "database") queue.push(...children.all(id).map(child => child.id));
+  }
+  const archive = workspaceArchive(db, dataDir, req.user.id, {selection, duplicateRoot:root.id});
+  const result = importArchive(db, req.user.id, archive, dataDir, {rootId:root.id});
+  res.status(201).json({
+    data: response(db.prepare("SELECT * FROM pages WHERE id=?").get(result.rootId), req.user.id),
+    warnings: result.warnings,
+  });
 });
 module.exports = router;

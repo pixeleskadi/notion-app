@@ -60,7 +60,12 @@ function createApp() {
         res.statusCode < 400 &&
         !requestPath.startsWith("/api/auth") &&
         !requestPath.startsWith("/api/ai") &&
+        !requestPath.startsWith("/api/local-ai") &&
+        requestPath !== "/api/locations/lookup" &&
+        requestPath !== "/api/link-preview" &&
+        requestPath !== "/api/import/sqlite-tables" &&
         requestPath !== "/api/sidebar/visit" &&
+        !/^\/api\/pages\/[^/]+\/presence$/.test(requestPath) &&
         !/^\/api\/databases\/[^/]+\/query$/.test(requestPath)
       )
         changes.emit("refresh");
@@ -123,18 +128,25 @@ function createApp() {
     },
   );
   app.use("/api/auth", require("./routes/auth"));
+  app.use("/api/pages", require("./routes/presence"));
   app.use("/api/pages", require("./routes/pages"));
   app.use("/api/pages", require("./routes/blocks"));
   app.use("/api/pages", require("./routes/comments"));
   app.use("/api/databases", require("./routes/databases"));
   app.use("/api/permissions", require("./routes/permissions"));
   app.use("/api/ai", require("./routes/ai"));
+  app.use("/api/local-ai", require("./routes/localAnswers"));
+  app.use("/api/public/forms", require("./routes/publicForms"));
   app.use("/api/public", require("./routes/public"));
   app.use("/api/import", require("./routes/import"));
   app.use("/api/upload", require("./routes/upload"));
   app.use("/api/versions", require("./routes/versions").router);
   app.use("/api/sidebar", require("./routes/sidebar"));
   app.use("/api/search", require("./routes/search"));
+  app.use("/api/graph", require("./routes/graph"));
+  app.use("/api/locations", require("./routes/locations"));
+  app.use("/api/link-preview", require("./routes/linkPreviews"));
+  app.use("/api/jobs", require("./routes/workspaceJobs"));
   app.use("/api/calendar", require("./routes/calendar"));
   app.use("/api/export", require("./routes/export"));
   app.get("/health", (req, res) => res.json({ status: "ok" }));
@@ -167,6 +179,14 @@ async function startServer() {
   const server = app.listen(Number(process.env.PORT) || 3001, () =>
     console.log("Personal workspace backend is ready"),
   );
+  const runJobs = () => {
+    try { require("./services/jobs").runJobs(db); }
+    catch (error) { console.error("Workspace scheduler:", error.message); }
+  };
+  const scheduler = setInterval(runJobs, 15000);
+  scheduler.unref();
+  server.on("close", () => clearInterval(scheduler));
+  runJobs();
   if (process.env.GITHUB_BACKUP_ENABLED === "true") backup.scheduleBackup();
   return server;
 }

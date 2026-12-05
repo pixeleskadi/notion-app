@@ -64,7 +64,7 @@ function sanitizeContent(value, key = "") {
 }
 function blockText(content) {
   if (typeof content === "string")
-    return sanitize(content, { allowedTags: [], allowedAttributes: {} });
+    return sanitize(content.replace(/<\/(?:p|div|li|h[1-6]|td|th|tr|blockquote)>|<br\s*\/?>/gi, " $& "), { allowedTags: [], allowedAttributes: {} });
   if (Array.isArray(content)) return content.map(blockText).join(" ");
   if (!content || typeof content !== "object") return "";
   return Object.entries(content)

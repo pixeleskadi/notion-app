@@ -1,87 +1,73 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
-import { usePages } from '../context/PageContext';
-import { useAuth } from '../context/AuthContext';
-import Sidebar from '../components/layout/Sidebar';
-import { FileText, Database, Plus, Clock } from 'lucide-react';
+import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowRight, Columns, Database, FileText, Plus } from "lucide-react";
+import { usePages } from "../context/PageContext";
+import Sidebar from "../components/layout/Sidebar";
+import "./workspaceCanvas.css";
 
 const HomePage = () => {
-  const { pages, createPage } = usePages();
-  const { user } = useAuth();
+  const { pages, createPage, refetch } = usePages();
   const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState("");
+  const recent = pages
+    .filter((page) => !page.archived_at && !page.parent_id)
+    .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))
+    .slice(0, 8);
 
-  const recent = [...pages].reverse().slice(0, 8);
-
-  const handleNew = async (type) => {
+  const handleNew = async (type, options) => {
+    setCreating(true);
+    setError("");
     try {
-      const page = await createPage(null, type);
-      navigate(type === 'database' ? `/databases/${page.id}` : `/pages/${page.id}`);
-    } catch (e) { console.error(e); }
+      const page = await createPage(null, type, options);
+      if (options?.template) await refetch();
+      navigate(type === "database" ? `/databases/${page.id}` : `/pages/${page.id}`);
+    } catch (e) {
+      setError(e.response?.data?.error || "This item couldn’t be created. Try again.");
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
-    <div className="flex h-screen bg-white dark:bg-gray-950">
+    <div className="flex h-dvh workspace-canvas">
       <Sidebar />
-      <main className="ml-60 flex-1 overflow-y-auto px-12 py-12">
-        <div className="max-w-2xl mx-auto">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-50 mb-1">
-            Good day, {user?.username} 👋
-          </h1>
-          <p className="text-gray-400 text-sm mb-10">Your shared workspace</p>
-
-          {/* Quick create */}
-          <div className="grid grid-cols-2 gap-3 mb-12">
-            <button onClick={() => handleNew('page')}
-              className="flex items-center gap-3 p-4 rounded-xl border border-dashed border-gray-200 dark:border-gray-700 hover:border-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/10 transition-all group text-left">
-              <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center group-hover:bg-blue-200 transition-colors">
-                <FileText size={16} className="text-blue-500" />
-              </div>
-              <div>
-                <div className="text-sm font-medium text-gray-700 dark:text-gray-300">New Page</div>
-                <div className="text-xs text-gray-400">Blank document</div>
-              </div>
-              <Plus size={14} className="ml-auto text-gray-300 group-hover:text-blue-400" />
-            </button>
-
-            <button onClick={() => handleNew('database')}
-              className="flex items-center gap-3 p-4 rounded-xl border border-dashed border-gray-200 dark:border-gray-700 hover:border-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/10 transition-all group text-left">
-              <div className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center group-hover:bg-purple-200 transition-colors">
-                <Database size={16} className="text-purple-500" />
-              </div>
-              <div>
-                <div className="text-sm font-medium text-gray-700 dark:text-gray-300">New Database</div>
-                <div className="text-xs text-gray-400">Table, board, or calendar</div>
-              </div>
-              <Plus size={14} className="ml-auto text-gray-300 group-hover:text-purple-400" />
-            </button>
-          </div>
-
-          {/* Recent */}
-          {recent.length > 0 && (
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
-                <Clock size={11} /> Recent
-              </div>
-              <div className="space-y-1">
-                {recent.map(page => (
-                  <button key={page.id}
-                    onClick={() => navigate(page.type === 'database' ? `/databases/${page.id}` : `/pages/${page.id}`)}
-                    className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors text-left">
-                    <span className="text-base">{page.icon || (page.type === 'database' ? '🗄️' : '📄')}</span>
-                    <span className="text-sm text-gray-700 dark:text-gray-300">{page.title || 'Untitled'}</span>
-                    <span className="ml-auto text-xs text-gray-300 capitalize">{page.type}</span>
-                  </button>
-                ))}
-              </div>
+      <main className="ml-64 min-w-0 flex-1 overflow-y-auto workspace-library">
+        <div className="workspace-library-inner">
+          <header className="workspace-library-heading">
+            <h1>Workspace</h1>
+            <div className="workspace-library-actions">
+              <button disabled={creating} onClick={() => handleNew("page")}><Plus size={15} /> Page</button>
+              <button disabled={creating} onClick={() => handleNew("database")}><Database size={15} /> Database</button>
             </div>
-          )}
-
-          {pages.length === 0 && (
-            <div className="text-center mt-20 text-gray-400">
-              <p className="text-4xl mb-3">✨</p>
-              <p className="text-sm">Create your first page or database above.</p>
+          </header>
+          <section className="workspace-starter" aria-label="Dashboard starter">
+            <div className="workspace-starter-content">
+              <Columns size={23} aria-hidden="true" />
+              <h2>New dashboard</h2>
+              <p>Start with empty, adjustable columns. Add your own pages, tables, databases, and images.</p>
+              <button disabled={creating} onClick={() => handleNew("page", {
+                title: "Untitled dashboard", template: "dashboard",
+              })}>
+                Create dashboard <ArrowRight size={16} />
+              </button>
             </div>
-          )}
+          </section>
+          {error && <p className="db-error" role="alert">{error}</p>}
+          <section className="workspace-recents">
+            <h2>Recent</h2>
+            {recent.length ? recent.map((page) => (
+              <button key={page.id} onClick={() => navigate(page.type === "database"
+                ? `/databases/${page.id}` : `/pages/${page.id}`)}>
+                <span className="workspace-recent-icon" aria-hidden="true">
+                  {page.icon || (page.type === "database" ? <Database size={16} /> : <FileText size={16} />)}
+                </span>
+                <span>{page.title || "Untitled"}</span>
+                <span className="workspace-recent-type">{page.type === "database" ? "Database" : "Page"}</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            )) : <p>Pages and databases you create or share will appear here.</p>}
+          </section>
         </div>
       </main>
     </div>

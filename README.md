@@ -14,6 +14,19 @@ The backend port is bound to loopback by default. Use HTTPS and set `PUBLIC_APP_
 
 The upstream repository tracks a legacy `.env`. Use fresh credentials in `.env.local` and rotate any active credentials that were committed. The backend reads `backend/.env` for local development or receives its environment from Compose.
 
+## Install on Mac and Windows and share pages
+
+Run one workspace server that both computers can reach at the same HTTPS address. If you use it from different networks, use an always-on host or a private network connection to the host. Each client connects to the same server and its SQLite volume.
+
+1. Set `USER2_NAME` and `USER2_PASS` in the ignored `.env.local` to provision the second account, then start or restart the backend. Each person uses a separate login.
+2. Open the workspace URL in Safari on Mac and choose **Share → Add to Dock**. In Microsoft Edge on Windows, open **Settings and more → More tools → Apps → Install this site as an app**. The workspace also has installation instructions in **Settings → Desktop app**.
+3. Open a page and choose **Share → Direct access**. Select the other account, grant **Can edit**, and give them the page URL. They can edit after signing in. Pages are private by default.
+4. When both editors are online, clean views pick up changes automatically. Edits to separate blocks merge on save. Overlapping changes show a conflict with an option to download the unsaved draft.
+
+The installed web app uses your hosted workspace. Content in official Notion stays in its own workspace. To edit an official Notion page together, invite the other Notion account to that page with **Can edit** from its Share menu.
+
+[Install a Safari web app](https://support.apple.com/en-us/104996) · [Install an Edge web app](https://support.microsoft.com/en-us/edge/install-manage-or-uninstall-apps-in-microsoft-edge) · [Notion sharing permissions](https://www.notion.com/help/sharing-and-permissions)
+
 ## What is included
 
 - Pages and nested pages, page mentions/backlinks, public reading, inherited access, locking, archive, Trash/restore, fonts/width/cover positioning and page duplication.
@@ -69,3 +82,9 @@ npm run build --prefix frontend
 ```
 
 Tests use temporary synthetic databases and mocked Google clients. They cover access boundaries, canonical page/row identity, reciprocal relations, rollups/formulas, filters/sorts/pagination, view independence, templates/forms, import/export round trips, OAuth state/encryption, date publishing and editor save-queue failures.
+
+## Build a dashboard
+
+From Home, select **Create dashboard** to open a full-width page with three empty columns. To arrange any existing page, select **Add block → Columns**. Use **Layout** to adjust the proportions, drag the handles to resize, or use the arrow keys on a focused handle. Each column accepts ordinary blocks. **Simple table** stores text in the page. **Database view** creates a database or embeds an existing one with its own view settings. New databases created in the dashboard inherit its sharing permissions. Existing databases retain their own permissions.
+
+The page icon picker uses the fully qualified entries and components from [Unicode Emoji 17.0](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt). Its [license](frontend/public/UNICODE-LICENSE.txt) is included in the app distribution. Emoji rendering depends on your device.

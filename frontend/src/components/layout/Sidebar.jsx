@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { usePages } from "../../context/PageContext";
 import { useAuth } from "../../context/AuthContext";
 import { useSidebarOrg } from "../../context/SidebarOrgContext";
@@ -161,6 +161,7 @@ const Sidebar = () => {
   const { pages, createPage, deletePage, refetch } = usePages();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     folders,
     folderItems,
@@ -173,14 +174,17 @@ const Sidebar = () => {
 
   const [isDark, setIsDark] = useState(() => {
     const saved = localStorage.getItem("theme");
-    return saved ? saved === "dark" : true;
+    return saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
+  const [mobileOpen,setMobileOpen]=useState(false);
+  useEffect(()=>setMobileOpen(false),[location.pathname]);
   const [showImport, setShowImport] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
 
   useEffect(() => {
     const onKey = (e) => {
+      if (e.key === "Escape") setMobileOpen(false);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setShowSearch(true);
@@ -254,7 +258,12 @@ const Sidebar = () => {
   };
 
   return (
-    <aside className="fixed left-0 top-0 bottom-0 w-64 bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 flex flex-col z-10">
+    <>
+    <button type="button" aria-controls="workspace-navigation" aria-expanded={mobileOpen}
+      className="md:hidden fixed top-2 left-2 z-40 rounded border bg-white dark:bg-gray-900 px-3 py-2 text-sm"
+      onClick={()=>setMobileOpen(!mobileOpen)}>{mobileOpen ? "Close navigation" : "Menu"}</button>
+    {mobileOpen && <button className="md:hidden fixed inset-0 z-20 bg-black/30" aria-label="Close navigation drawer" onClick={()=>setMobileOpen(false)} />}
+    <aside id="workspace-navigation" aria-label="Workspace navigation" className={`fixed left-0 top-0 bottom-0 w-64 bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 flex-col z-30 md:z-10 md:flex ${mobileOpen ? "flex pt-11" : "hidden"}`}>
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
         <span className="font-semibold text-sm text-gray-800 dark:text-gray-100">
@@ -412,6 +421,8 @@ const Sidebar = () => {
             ?
           </kbd>
         </button>
+        <button onClick={() => navigate("/inbox")} className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 dark:hover:bg-gray-800 rounded">Inbox & reminders</button>
+        <button onClick={() => navigate("/graph")} className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 dark:hover:bg-gray-800 rounded">Workspace graph</button>
         <button
           onClick={() => navigate("/calendar")}
           className="w-full text-left px-2 py-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded"
@@ -443,6 +454,7 @@ const Sidebar = () => {
         <KeyboardShortcutsModal onClose={() => setShowShortcuts(false)} />
       )}
     </aside>
+    </>
   );
 };
 

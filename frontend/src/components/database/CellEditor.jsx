@@ -15,13 +15,22 @@ export default function CellEditor({
   onChange,
   readOnly = false,
   disabled = false,
+  compactDate = false,
   error: formulaError,
 }) {
   const cancelBlur = useRef(false);
+  const dateDialog = useRef(null);
   const [local, setLocal] = useState(value ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [users, setUsers] = useState([]);
+  const [canLookup,setCanLookup]=useState(false);
+  const [places,setPlaces]=useState([]);
+  const [lookingUp,setLookingUp]=useState(false);
+  useEffect(()=>{
+    if(property.type==="place" && !readOnly)
+      api.get("/locations/config").then(({data})=>setCanLookup(data.data.geocoder)).catch(()=>{});
+  },[property.type,readOnly]);
   useEffect(() => setLocal(value ?? ""), [value]);
   useEffect(() => {
     let live = true;
@@ -186,13 +195,17 @@ export default function CellEditor({
       typeof local === "object" && local
         ? local
         : { start: local || "", end: null };
-    const update = (key, val) => setLocal({ ...data, [key]: val || null });
+    const inputValue = (date) => (date || "").slice(0, data.includeTime ? 16 : 10);
+    const update = (key, val) => {
+      const offset = data.includeTime ? (data[key] || "").match(/(?:Z|[+-]\d{2}:\d{2})$/)?.[0] || "" : "";
+      setLocal({ ...data, [key]: val ? val + offset : null });
+    };
     control = (
       <div className="space-y-1 w-full">
         <input
           aria-label={`${property.name} start`}
           type={data.includeTime ? "datetime-local" : "date"}
-          value={(data.start || "").replace(/Z$/, "")}
+          value={inputValue(data.start)}
           disabled={saving}
           onChange={(e) => update("start", e.target.value)}
           onBlur={() => commit(data.start ? data : null)}
@@ -201,7 +214,7 @@ export default function CellEditor({
           <input
             aria-label={`${property.name} end`}
             type={data.includeTime ? "datetime-local" : "date"}
-            value={(data.end || "").replace(/Z$/, "")}
+            value={inputValue(data.end)}
             disabled={saving}
             onChange={(e) => update("end", e.target.value)}
             onBlur={() => commit(data.start ? data : null)}
@@ -287,6 +300,16 @@ export default function CellEditor({
         >
           Save place
         </button>
+        {canLookup && !locked && <button type="button" className="db-button" disabled={lookingUp || String(place.label || "").trim().length<3} onClick={async()=>{
+          setLookingUp(true);setError("");setPlaces([]);
+          try {const {data}=await api.post("/locations/lookup",{query:place.label});setPlaces(data.data);}
+          catch(error){setError(apiError(error));}
+          finally{setLookingUp(false);}
+        }}>{lookingUp ? "Searching…" : "Look up place"}</button>}
+        {places.map((match)=><button type="button" className="db-chip" key={match.lat+":"+match.lon} onClick={()=>{
+          setLocal(match);setPlaces([]);commit(match);
+        }}>{match.label}</button>)}
+
       </div>
     );
   } else if (property.type === "files") {
@@ -380,6 +403,25 @@ export default function CellEditor({
         }}
       />
     );
+  if (compactDate && property.type === "date" && !locked) {
+    return (
+      <div className="db-cell">
+        <button type="button" className="db-cell-date"
+          aria-label={`Edit ${property.name}: ${empty ? "empty" : prettyValue(value, property)}`}
+          onClick={() => dateDialog.current?.showModal()}>
+          {empty ? "—" : prettyValue(value, property)}
+        </button>
+        <dialog ref={dateDialog} className="db-date-dialog" aria-label={`Edit ${property.name}`}>
+          <header>
+            <strong>{property.name}</strong>
+            <button type="button" className="db-button" onClick={() => dateDialog.current.close()}>Done</button>
+          </header>
+          {control}
+          {error && <p role="alert" className="db-row-error">{error}</p>}
+        </dialog>
+      </div>
+    );
+  }
   return (
     <div>
       <div className={`db-cell ${saving ? "opacity-50" : ""}`}>{control}</div>

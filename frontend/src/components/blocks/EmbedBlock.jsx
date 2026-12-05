@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "lucide-react";
+import { resolveEmbed } from "../../utils/embeds.js";
 import { safeUrl } from "./editorUtils";
 
 const EmbedBlock = ({ block, onUpdate, onDelete, canEdit }) => {
@@ -22,19 +23,22 @@ const EmbedBlock = ({ block, onUpdate, onDelete, canEdit }) => {
   const save = (next) => {
     if (!next.url || safeUrl(next.url, { embed: true })) onUpdate(next);
   };
-  const embedUrl = safeUrl(val.url, { embed: true });
+  const embed = safeUrl(val.url, { embed:true }) ? resolveEmbed(val.url) : null;
+  const [loaded,setLoaded]=useState(false);
+  useEffect(()=>setLoaded(false),[embed?.url]);
 
   return (
     <div className="my-2">
-      {embedUrl && !editingUrl ? (
+      {embed && !editingUrl ? (
         <div className="group relative rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700">
-          <iframe
-            src={embedUrl}
-            title="embed"
+          {loaded ? <iframe
+            src={embed.url}
+            title={embed.title}
             className="w-full h-64 border-0"
             sandbox="allow-scripts allow-forms allow-popups"
             referrerPolicy="no-referrer"
-          />
+          /> : <button type="button" className="block w-full text-left px-4 py-8" onClick={()=>setLoaded(true)}>Load {embed.title}</button>}
+          {!loaded && <a href={val.url} target="_blank" rel="noopener noreferrer" className="block px-4 pb-3 text-sm underline">Open source link</a>}
           {canEdit && (
             <button
               onClick={() => setEditingUrl(true)}

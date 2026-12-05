@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { Share2, MessageSquare, History } from "lucide-react";
 import Sidebar from "../components/layout/Sidebar";
 import Breadcrumb from "../components/shared/Breadcrumb";
+import PageActions from "../components/shared/PageActions";
 import ShareModal from "../components/shared/ShareModal";
 import CommentsPanel from "../components/shared/CommentsPanel";
 import VersionHistoryPanel from "../components/shared/VersionHistoryPanel";
@@ -10,6 +11,9 @@ import DatabaseSurface from "../components/database/DatabaseSurface";
 import { usePages } from "../context/PageContext";
 import { useSidebarOrg } from "../context/SidebarOrgContext";
 import api from "../utils/api";
+import AutomationPanel from "../components/database/AutomationPanel";
+import RecordPolicyPanel from "../components/database/RecordPolicyPanel";
+import DatabaseHistoryPanel from "../components/database/DatabaseHistoryPanel";
 
 export default function DatabaseView() {
   const { id } = useParams();
@@ -52,7 +56,8 @@ export default function DatabaseView() {
       <main className="ml-64 flex-1 min-w-0">
         <header className="flex items-center justify-between gap-3 px-6 py-3 border-b border-gray-100 dark:border-gray-800">
           <Breadcrumb pages={pages} currentPage={database} />
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 justify-end">
+            {database && <PageActions page={database} setPage={setDatabase} />}
             {database?.access?.canComment && (
               <button
                 className="db-button"
@@ -64,6 +69,11 @@ export default function DatabaseView() {
             <button className="db-button" onClick={() => setPanel("history")}>
               <History size={13} /> History
             </button>
+            {database?.access?.canManage && <>
+              <button className="db-button" onClick={()=>setPanel("dataHistory")}>Data history</button>
+              <button className="db-button" onClick={()=>setPanel("automations")}>Automations</button>
+              <button className="db-button" onClick={()=>setPanel("policy")}>Record rules</button>
+            </>}
             {database?.access?.canManage && (
               <button className="db-button" onClick={() => setPanel("share")}>
                 <Share2 size={13} /> Share
@@ -104,6 +114,9 @@ export default function DatabaseView() {
       {panel === "comments" && (
         <CommentsPanel pageId={id} onClose={() => setPanel(null)} />
       )}{" "}
+      {panel === "automations" && <AutomationPanel databaseId={id} onClose={()=>setPanel(null)}/>}
+      {panel === "policy" && <RecordPolicyPanel databaseId={id} onClose={()=>setPanel(null)}/>}
+      {panel === "dataHistory" && <DatabaseHistoryPanel databaseId={id} onClose={()=>setPanel(null)}/>}
       {panel === "history" && (
         <VersionHistoryPanel
           pageId={id}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../utils/api";
 import { usePages } from "../../context/PageContext";
@@ -77,14 +77,23 @@ function PublicDatabase({ block }) {
     </section>
   );
 }
-function PrivateDatabase({ block, onUpdate, canEdit }) {
+function PrivateDatabase({ block, onUpdate, canEdit, pageId }) {
   const { pages, createPage } = usePages();
   const [search, setSearch] = useState("");
+  const [choosing, setChoosing] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const update = useRef(onUpdate);
+  update.current = onUpdate;
+  const select = (databaseId) => {
+    update.current({ ...block.content, databaseId });
+    setChoosing(false);
+    setSearch("");
+  };
   const [error, setError] = useState("");
   const id = block.content?.databaseId;
-  if (id)
+  if (id && !choosing)
     return (
-      <div className="border border-gray-200 dark:border-gray-800 rounded-lg p-3 my-3">
+      <div className="workspace-inline-database">
         <DatabaseSurface
           dbId={id}
           instanceId={`block:${block.id}`}
@@ -93,8 +102,8 @@ function PrivateDatabase({ block, onUpdate, canEdit }) {
         />
         {canEdit && (
           <button
-            className="db-button mt-2"
-            onClick={() => onUpdate({ ...block.content, databaseId: null })}
+            className="workspace-column-add"
+            onClick={() => setChoosing(true)}
           >
             Choose another database
           </button>
@@ -103,8 +112,8 @@ function PrivateDatabase({ block, onUpdate, canEdit }) {
     );
   if (!canEdit) return null;
   return (
-    <section className="db-surface border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-lg p-5 my-3">
-      <strong>Link a database</strong>
+    <section className="db-surface workspace-link-picker">
+      <strong>{id ? "Change linked database" : "Link a database"}</strong>
       <input
         className="block w-full my-3"
         aria-label="Search databases"
@@ -116,14 +125,14 @@ function PrivateDatabase({ block, onUpdate, canEdit }) {
         {pages
           .filter(
             (p) =>
-              p.type === "database" &&
+              p.type === "database" && !p.archived_at &&
               p.title?.toLowerCase().includes(search.toLowerCase()),
           )
           .map((p) => (
             <button
               className="db-list-row w-full text-left"
               key={p.id}
-              onClick={() => onUpdate({ ...block.content, databaseId: p.id })}
+              onClick={() => select(p.id)}
             >
               {p.icon || "▦"} {p.title}
             </button>
@@ -132,17 +141,23 @@ function PrivateDatabase({ block, onUpdate, canEdit }) {
       {error && <p className="db-error">{error}</p>}
       <button
         className="db-button mt-3"
+        disabled={creating}
         onClick={async () => {
+          setCreating(true);
+          setError("");
           try {
-            const page = await createPage(null, "database");
-            onUpdate({ ...block.content, databaseId: page.id });
+            const page = await createPage(pageId, "database");
+            select(page.id);
           } catch (e) {
-            setError("Could not create database.");
+            setError(e.response?.data?.error || "Could not create database.");
+          } finally {
+            setCreating(false);
           }
         }}
       >
         + Create new database
       </button>
+      {id && <button className="db-button ml-2" onClick={() => setChoosing(false)}>Cancel</button>}
     </section>
   );
 }

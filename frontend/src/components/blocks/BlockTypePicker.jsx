@@ -27,10 +27,12 @@ export const BLOCK_TYPES = [
   },
   {
     type: "inline_database",
-    label: "Database",
+    label: "Database view",
     icon: "🗄️",
-    desc: "Embed a database view",
+    desc: "Create or link a live database",
+    terms: "linked database table calendar timeline board embed",
   },
+  { type: "focus_timer", label: "Focus timer", icon: "◷", desc: "Set a focus session" },
   { type: "quote", label: "Quote", icon: "❞", desc: "Quoted rich text" },
   { type: "callout", label: "Callout", icon: "💡", desc: "Highlighted note" },
   {
@@ -73,16 +75,23 @@ export const BLOCK_TYPES = [
   },
   {
     type: "table",
-    label: "Table",
+    label: "Simple table",
     icon: "▦",
     desc: "Simple table with rows and columns",
   },
+];
+
+const prominent = ["table", "inline_database", "columns"];
+const ordered = [
+  ...prominent.map((type) => BLOCK_TYPES.find((block) => block.type === type)),
+  ...BLOCK_TYPES.filter((block) => !prominent.includes(block.type)),
 ];
 
 const BlockTypePicker = ({ onCreate, onClose, searchOverride }) => {
   const [search, setSearch] = useState(searchOverride ?? "");
   const ref = useRef(null);
   const inputRef = useRef(null);
+  const resultsRef = useRef(null);
   const isInline = searchOverride !== undefined; // triggered by / in editor
 
   useEffect(() => {
@@ -105,14 +114,21 @@ const BlockTypePicker = ({ onCreate, onClose, searchOverride }) => {
     };
   }, [onClose, isInline]);
 
-  const filtered = BLOCK_TYPES.filter(
-    (b) =>
-      b.label.toLowerCase().includes(search.toLowerCase()) ||
-      b.type.toLowerCase().includes(search.toLowerCase()),
+  const words = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const filtered = ordered.filter((block) =>
+    words.every((word) =>
+      [block.label, block.type, block.terms].some((value) => value?.toLowerCase().includes(word)),
+    ),
   );
+  useEffect(() => {
+    if (resultsRef.current) resultsRef.current.scrollTop = 0;
+  }, [search]);
+  const pick = (type) => { onCreate(type); onClose(); };
 
   return (
     <div
+      role="dialog"
+      aria-label="Insert block"
       ref={ref}
       className="w-56 bg-white dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700 shadow-xl overflow-hidden"
     >
@@ -122,12 +138,23 @@ const BlockTypePicker = ({ onCreate, onClose, searchOverride }) => {
             ref={inputRef}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search block types..."
+            aria-label="Search block types"
+            placeholder="Search blocks"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && filtered.length) {
+                event.preventDefault();
+                pick(filtered[0].type);
+              }
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                resultsRef.current?.querySelector("button")?.focus();
+              }
+            }}
             className="w-full text-sm bg-transparent outline-none text-gray-700 dark:text-gray-300 placeholder-gray-400"
           />
         </div>
       )}
-      <div className="max-h-60 overflow-y-auto py-1">
+      <div ref={resultsRef} className="max-h-64 overflow-y-auto py-1">
         {filtered.length === 0 ? (
           <p className="text-xs text-gray-400 text-center py-3">No results</p>
         ) : (
@@ -136,9 +163,14 @@ const BlockTypePicker = ({ onCreate, onClose, searchOverride }) => {
               key={b.type}
               type="button"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onCreate(b.type);
-                onClose();
+              onClick={() => pick(b.type)}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                event.preventDefault();
+                const next = event.key === "ArrowDown"
+                  ? event.currentTarget.nextElementSibling
+                  : event.currentTarget.previousElementSibling || inputRef.current;
+                next?.focus();
               }}
               className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800 text-left transition-colors"
             >

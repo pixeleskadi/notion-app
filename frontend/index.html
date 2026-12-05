@@ -1,15 +1,17 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="UTF" />
-    <link rel="icon" href="/favicon.svg" />
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/workspace-192.png" />
+    <link rel="apple-touch-icon" href="/workspace-192.png" />
+    <link rel="manifest" href="/workspace.webmanifest" />
+    <meta name="theme-color" content="#1a2f40" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Notion Clone</title>
+    <title>Personal Workspace</title>
     <script>
       // Apply dark mode before render to avoid flash
-      // Default to dark, persist preference in localStorage
       const saved = localStorage.getItem('theme');
-      const isDark = saved ? saved === 'dark' : true; // dark by default
+      const isDark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
       if (isDark) document.documentElement.classList.add('dark');
     </script>
   </head>

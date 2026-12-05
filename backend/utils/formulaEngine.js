@@ -1,5 +1,8 @@
 // A bounded expression interpreter. User input is parsed as data, never JavaScript.
+const { RE2 } = require("re2-wasm");
 const PRECEDENCE = {
+  "===": 3,
+  "!==": 3,
   "||": 1,
   or: 1,
   "&&": 2,
@@ -66,7 +69,7 @@ function parseFormula(expression) {
       offset += name[0].length;
       continue;
     }
-    const operator = /^(?:==|!=|>=|<=|&&|\|\||[+*/%^<>=!(),?:-])/.exec(tail);
+    const operator = /^(?:===|!==|==|!=|>=|<=|&&|\|\||[+*/%^<>=!(),?:.\[\]-])/.exec(tail);
     if (!operator)
       throw new FormulaError(`Unexpected character at ${offset + 1}`);
     tokens.push({ kind: "operator", value: operator[0] });
@@ -83,6 +86,18 @@ function parseFormula(expression) {
       throw new FormulaError(`Expected ${expected || "expression"}`);
     return t;
   };
+  function argumentsUntil(end) {
+    const args = [];
+    if (peek() !== end) {
+      do {
+        args.push(expressionAt());
+        if (peek() !== ",") break;
+        take(",");
+      } while (true);
+    }
+    take(end);
+    return args;
+  }
   function expressionAt(min = 0) {
     if (++depth > 40) throw new FormulaError("Expression nesting is too deep");
     let left;
@@ -92,7 +107,8 @@ function parseFormula(expression) {
     else if (token.value === "(") {
       left = expressionAt();
       take(")");
-    } else if (["!", "-", "+", "not"].includes(token.value))
+    } else if (token.value === "[") left = { kind: "list", items: argumentsUntil("]") };
+    else if (["!", "-", "+", "not"].includes(token.value) && (token.value !== "not" || peek() !== "("))
       left = { kind: "unary", op: token.value, arg: expressionAt(8) };
     else if (token.kind === "name") {
       if (["true", "false", "null"].includes(token.value))
@@ -101,21 +117,19 @@ function parseFormula(expression) {
           value: { true: true, false: false, null: null }[token.value],
         };
       else {
-        if (peek() !== "(")
-          throw new FormulaError(`Unknown name: ${token.value}`);
-        take("(");
-        const args = [];
-        if (peek() !== ")") {
-          do {
-            args.push(expressionAt());
-            if (peek() !== ",") break;
-            take(",");
-          } while (true);
-        }
-        take(")");
-        left = { kind: "call", name: token.value, args };
+        if (peek() === "(") {
+          take("(");
+          left = { kind: "call", name: token.value, args: argumentsUntil(")") };
+        } else left = { kind: "variable", name: token.value };
       }
     } else throw new FormulaError("Expected expression");
+    while (peek() === ".") {
+      take(".");
+      const method = take();
+      if (method.kind !== "name") throw new FormulaError("Expected a function name");
+      take("(");
+      left = { kind: "call", name: method.value, args: [left, ...argumentsUntil(")")], method: true };
+    }
     while (PRECEDENCE[peek()] !== undefined && PRECEDENCE[peek()] >= min) {
       const op = take().value;
       const right = expressionAt(PRECEDENCE[op] + (op === "^" ? 0 : 1));
@@ -154,13 +168,111 @@ function evaluateFormula(
     if (!Number.isFinite(n)) throw new FormulaError("Expected a finite number");
     return n;
   };
+  const text = (v) => String(v?.formulaText ?? v ?? "");
+  const dateStart = (v) => typeof v === "object" && v ? v.start : v;
+  const dateEnd = (v) => typeof v === "object" && v ? (v.end || v.start) : v;
+  const dateObject = (v) => {
+    const date = new Date(dateStart(v));
+    if (v == null || !Number.isFinite(date.getTime())) throw new FormulaError("Invalid date");
+    return date;
+  };
+  const numberList = (values) => values.flat().map(num);
+  const median = (...values) => {
+    const sorted = numberList(values).sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length ? (sorted[middle] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2 : null;
+  };
+  const regex = (pattern, flags = "") => {
+    const source = text(pattern);
+    if (source.length > 256) throw new FormulaError("Regular expression is too long");
+    try { return new RE2(source, flags + "u"); }
+    catch { throw new FormulaError("Invalid or unsupported regular expression"); }
+  };
+  const people = (v) => options.person?.(v) || (v && typeof v === "object" ? v : null);
   const functions = {
     prop: (name) => {
       const p = properties.find((p) => p.id === name || p.name === name);
       if (!p) throw new FormulaError(`Unknown property: ${name}`);
       return options.resolve ? options.resolve(p.id) : (rowCells[p.id] ?? null);
     },
-    empty,
+    empty: (v) => v === 0 || empty(v),
+    add: (a, b) => num(a) + num(b),
+    subtract: (a, b) => num(a) - num(b),
+    multiply: (a, b) => num(a) * num(b),
+    divide: (a, b) => num(b) ? num(a) / num(b) : NaN,
+    mod: (a, b) => num(a) % num(b),
+    pow: (a, b) => num(a) ** num(b),
+    sqrt: (v) => Math.sqrt(num(v)),
+    cbrt: (v) => Math.cbrt(num(v)),
+    exp: (v) => Math.exp(num(v)),
+    ln: (v) => Math.log(num(v)),
+    log10: (v) => Math.log10(num(v)),
+    log2: (v) => Math.log2(num(v)),
+    sign: (v) => Math.sign(num(v)),
+    pi: () => Math.PI,
+    e: () => Math.E,
+    median,
+    mean: (...v) => functions.average(...v),
+    equal: (a, b) => Object.is(a, b) || (typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b)),
+    unequal: (a, b) => !functions.equal(a, b),
+    test: (v, pattern) => regex(pattern).test(text(v)),
+    match: (v, pattern) => text(v).match(regex(pattern, "g")) || [],
+    repeat: (v, count) => {
+      const n = Math.trunc(num(count));
+      if (n < 0 || n > 65536 || text(v).length * n > 65536) throw new FormulaError("Repeated text is too large");
+      return text(v).repeat(n);
+    },
+    link: (label, url) => {
+      const safe = require("./sanitize").safeUrl(text(url));
+      return { formulaText: text(label), ...(safe ? { url: safe } : {}) };
+    },
+    style: (v, ...styles) => {
+      const allowed = /^(?:b|u|i|c|s|(?:gray|brown|orange|yellow|green|blue|purple|pink|red)(?:_background)?)$/;
+      return { formulaText: text(v), ...(v?.url ? { url: v.url } : {}), styles: [...new Set([...(v?.styles || []), ...styles.filter((style) => allowed.test(String(style)))])] };
+    },
+    unstyle: (v, ...styles) => ({ formulaText: text(v), ...(v?.url ? { url: v.url } : {}), styles: styles.length ? (v?.styles || []).filter((s) => !styles.includes(s)) : [] }),
+    at: (v, index) => list(v)[Math.trunc(num(index))] ?? null,
+    slice: (v, start, end) => list(v).slice(num(start), end === undefined ? undefined : num(end)),
+    flat: (v) => list(v).flat(),
+    includes: (v, item) => list(v).some((candidate) => functions.equal(candidate, item)),
+    id: (v) => v?.id ?? (typeof v === "string" ? v : (options.id ?? null)),
+    name: (v) => people(v)?.name || people(v)?.username || "",
+    email: (v) => people(v)?.email || "",
+    dateStart,
+    dateEnd,
+    dateRange: (start, end) => {
+      if (dateObject(end) < dateObject(start)) throw new FormulaError("Date range ends before it starts");
+      return { start: dateStart(start), end: dateStart(end) };
+    },
+    minute: (v) => dateObject(v).getUTCMinutes(),
+    hour: (v) => dateObject(v).getUTCHours(),
+    day: (v) => dateObject(v).getUTCDay() || 7,
+    date: (v) => dateObject(v).getUTCDate(),
+    week: (v) => {
+      const d = dateObject(v);
+      d.setUTCHours(0, 0, 0, 0);
+      d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+      return Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+    },
+    month: (v) => dateObject(v).getUTCMonth() + 1,
+    year: (v) => dateObject(v).getUTCFullYear(),
+    parseDate: (v) => {
+      if (!/^\d{4}-\d\d-\d\d(?:T.*)?$/.test(text(v))) return null;
+      try {
+        const parsed = dateObject(v).toISOString();
+        return text(v).length === 10 && parsed.slice(0, 10) !== v ? null : parsed;
+      } catch { return null; }
+    },
+    formatNumber: (v, format = "number", precision) => {
+      const digits = precision === undefined ? {} : { minimumFractionDigits: Math.max(0, Math.min(20, Math.trunc(num(precision)))) };
+      if (digits.minimumFractionDigits !== undefined) digits.maximumFractionDigits = digits.minimumFractionDigits;
+      const currencies = { dollar: "USD", euro: "EUR", pound: "GBP", yen: "JPY", rupee: "INR", won: "KRW", yuan: "CNY" };
+      return new Intl.NumberFormat("en-US", {
+        ...(format === "percent" ? { style: "percent" } : currencies[format] ? { style: "currency", currency: currencies[format] } : {}),
+        useGrouping: format !== "number",
+        ...digits,
+      }).format(num(v));
+    },
     not: (v) => !v,
     and: (...a) => a.every(Boolean),
     or: (...a) => a.some(Boolean),
@@ -188,11 +300,8 @@ function evaluateFormula(
       a.every(Array.isArray) ? a.flat() : a.map((v) => v ?? "").join(""),
     contains: (v, x) =>
       Array.isArray(v) ? v.includes(x) : String(v ?? "").includes(String(x)),
-    replace: (v, from, to) => String(v ?? "").replace(String(from), String(to)),
-    replaceAll: (v, from, to) =>
-      String(v ?? "")
-        .split(String(from))
-        .join(String(to)),
+    replace: (v, from, to) => text(v).replace(regex(from), text(to)),
+    replaceAll: (v, from, to) => text(v).replace(regex(from, "g"), text(to)),
     substring: (v, start, end) =>
       String(v ?? "").slice(
         num(start),
@@ -221,21 +330,24 @@ function evaluateFormula(
       if (!Number.isFinite(result)) throw new FormulaError("Invalid date");
       return Math.trunc(result);
     },
-    formatDate: (v) => {
-      const date = new Date(v);
-      if (!Number.isFinite(date.getTime()))
-        throw new FormulaError("Invalid date");
-      return date.toISOString().slice(0, 10);
+    formatDate: (v, format = "YYYY-MM-DD") => {
+      const d = dateObject(v);
+      const iso = d.toISOString();
+      const values = {
+        YYYY: iso.slice(0,4), YY: iso.slice(2,4), MM: iso.slice(5,7), M: d.getUTCMonth()+1,
+        DD: iso.slice(8,10), D: d.getUTCDate(), HH: iso.slice(11,13), H: d.getUTCHours(),
+        hh: String(d.getUTCHours()%12 || 12).padStart(2,"0"), h: d.getUTCHours()%12 || 12,
+        mm: iso.slice(14,16), ss: iso.slice(17,19), A: d.getUTCHours() < 12 ? "AM" : "PM",
+        MMM: d.toLocaleString("en", {month:"short",timeZone:"UTC"}), MMMM: d.toLocaleString("en", {month:"long",timeZone:"UTC"}),
+        ddd: d.toLocaleString("en", {weekday:"short",timeZone:"UTC"}), dddd: d.toLocaleString("en", {weekday:"long",timeZone:"UTC"}),
+      };
+      return text(format).replace(/\[([^\]]*)\]|YYYY|MMMM|dddd|MMM|ddd|YY|MM|DD|HH|hh|mm|ss|[MDHhA]/g, (_, literal) => literal ?? values[_]);
     },
-    timestamp: (v) => {
-      const time = Date.parse(v);
-      if (!Number.isFinite(time)) throw new FormulaError("Invalid date");
-      return time;
-    },
+    timestamp: (v) => dateObject(v).getTime(),
     fromTimestamp: (v) => new Date(num(v)).toISOString(),
   };
   function dateShift(value, amount, unit) {
-    const d = new Date(value);
+    const d = dateObject(value);
     const units = {
       minutes: "Minutes",
       hours: "Hours",
@@ -252,11 +364,17 @@ function evaluateFormula(
     );
     return d.toISOString();
   }
-  function evaluate(n) {
+  function evaluate(n, scope = new Map()) {
+    const run = (node) => evaluate(node, scope);
     if (++steps > 1000) throw new FormulaError("Evaluation limit exceeded");
     if (n.kind === "literal") return n.value;
+    if (n.kind === "list") return n.items.map(run);
+    if (n.kind === "variable") {
+      if (!scope.has(n.name)) throw new FormulaError(`Unknown name: ${n.name}`);
+      return scope.get(n.name);
+    }
     if (n.kind === "unary") {
-      const v = evaluate(n.arg);
+      const v = run(n.arg);
       return n.op === "!" || n.op === "not"
         ? !v
         : n.op === "-"
@@ -264,26 +382,48 @@ function evaluateFormula(
           : num(v);
     }
     if (n.kind === "conditional")
-      return evaluate(n.test) ? evaluate(n.yes) : evaluate(n.no);
+      return run(n.test) ? run(n.yes) : run(n.no);
     if (n.kind === "call") {
       if (n.name === "if") {
         if (n.args.length !== 3)
           throw new FormulaError("if expects three arguments");
-        return evaluate(n.args[0]) ? evaluate(n.args[1]) : evaluate(n.args[2]);
+        return run(n.args[0]) ? run(n.args[1]) : run(n.args[2]);
       }
       if (n.name === "ifs") {
         for (let i = 0; i < n.args.length - 1; i += 2)
-          if (evaluate(n.args[i])) return evaluate(n.args[i + 1]);
-        return n.args.length % 2 ? evaluate(n.args.at(-1)) : null;
+          if (run(n.args[i])) return run(n.args[i + 1]);
+        return n.args.length % 2 ? run(n.args.at(-1)) : null;
+      }
+      if (n.name === "let" || n.name === "lets") {
+        if (n.args.length < 3 || n.args.length % 2 === 0 || (n.name === "let" && n.args.length !== 3))
+          throw new FormulaError("Expected name/value pairs followed by an expression");
+        const nested = new Map(scope);
+        for (let i = 0; i < n.args.length - 1; i += 2) {
+          if (n.args[i].kind !== "variable") throw new FormulaError("Expected a variable name");
+          nested.set(n.args[i].name, evaluate(n.args[i + 1], nested));
+        }
+        return evaluate(n.args.at(-1), nested);
+      }
+      if (["map", "filter", "find", "findIndex", "some", "every"].includes(n.name)) {
+        const values = run(n.args[0]);
+        if (!Array.isArray(values) || n.args.length !== 2) throw new FormulaError("Expected a list and an expression");
+        const lambda = (current, index) => evaluate(n.args[1], new Map([...scope, ["current", current], ["index", index]]));
+        const answer = values[n.name](lambda);
+        return answer ?? null;
+      }
+      if (n.method && n.name === "prop") {
+        const row = run(n.args[0]);
+        if (!options.relatedProperty || n.args.length !== 2) throw new FormulaError("Expected a related page and property name");
+        return options.relatedProperty(row, run(n.args[1]));
       }
       if (!Object.hasOwn(functions, n.name))
         throw new FormulaError(`Unsupported function: ${n.name}`);
-      return functions[n.name](...n.args.map(evaluate));
+      return functions[n.name](...n.args.map(run));
     }
-    const a = evaluate(n.left);
-    if (n.op === "&&" || n.op === "and") return Boolean(a && evaluate(n.right));
-    if (n.op === "||" || n.op === "or") return Boolean(a || evaluate(n.right));
-    const b = evaluate(n.right);
+    const a = run(n.left);
+    if (n.op === "&&" || n.op === "and") return Boolean(a && run(n.right));
+    if (n.op === "||" || n.op === "or") return Boolean(a || run(n.right));
+    const b = run(n.right);
     switch (n.op) {
       case "+":
         return typeof a === "string" || typeof b === "string"
@@ -303,9 +443,11 @@ function evaluateFormula(
         return num(a) ** num(b);
       case "=":
       case "==":
-        return a === b;
+      case "===":
+        return functions.equal(a, b);
       case "!=":
-        return a !== b;
+      case "!==":
+        return functions.unequal(a, b);
       case ">":
         return a > b;
       case "<":

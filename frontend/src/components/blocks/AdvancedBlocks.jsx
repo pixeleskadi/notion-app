@@ -279,6 +279,16 @@ export function BookmarkBlock({ block, onUpdate, canEdit }) {
     setError("");
     onUpdate(draft);
   };
+  const [previewing,setPreviewing]=useState(false);
+  const preview=async()=>{
+    setPreviewing(true);setError("");
+    try{
+      const {data}=await api.post("/link-preview",{url:draft.url});
+      const next={...draft,...data.data};
+      setDraft(next);onUpdate(next);
+    }catch(error){setError(error.response?.data?.error || error.message);}
+    finally{setPreviewing(false);}
+  };
   return (
     <div className="my-2 rounded border border-gray-200 p-3 dark:border-gray-700">
       {url && (
@@ -297,6 +307,7 @@ export function BookmarkBlock({ block, onUpdate, canEdit }) {
       )}
       {canEdit && (
         <div className="mt-2 space-y-1">
+          <button type="button" className="text-sm underline" disabled={previewing || !draft.url} onClick={preview}>{previewing ? "Fetching preview…" : "Fetch link preview"}</button>
           {["url", "title", "description"].map((field) => (
             <input
               key={field}

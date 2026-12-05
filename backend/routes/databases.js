@@ -58,6 +58,88 @@ router.get("/record/:pageId", (req, res, next) => {
     next(e);
   }
 });
+router.post("/:id/dependency-schedule", manage((req,res,db) => {
+  const options=req.body ?? {};
+  const changes=require("../services/dependencySchedule").schedule(db,req.user.id,req.params.id,options);
+  res.json({data:changes});
+}));
+router.get("/:id/record-policy", manage((req,res,db) => {
+  const policy = db.prepare("SELECT rules FROM database_row_policy WHERE database_id=?").get(req.params.id);
+  res.json({data:{enabled:!!policy,rules:json(policy?.rules,[])}});
+}));
+router.put("/:id/record-policy", manage((req,res,db) => {
+  const { enabled,rules } = req.body ?? {};
+  if (typeof enabled !== "boolean") fail("Specify whether the policy is enabled");
+  if (!enabled) db.prepare("DELETE FROM database_row_policy WHERE database_id=?").run(req.params.id);
+  else {
+    const people = new Set(properties(db,req.params.id).filter((p)=>p.type==="person").map((p)=>p.id));
+    if (!Array.isArray(rules) || rules.length < 1 || rules.length > 20 ||
+      rules.some((rule)=>!object(rule) || !people.has(rule.propertyId) || !["view","edit"].includes(rule.level)))
+      fail("Add between one and twenty valid Person field rules");
+    db.prepare("INSERT INTO database_row_policy VALUES (?,?) ON CONFLICT(database_id) DO UPDATE SET rules=excluded.rules")
+      .run(req.params.id,JSON.stringify(rules.map(({propertyId,level})=>({propertyId,level}))));
+  }
+  res.json({data:{enabled}});
+}));
+router.get("/:id/data-history", read((req,res,db,access) => {
+  if (!access.canManage) fail("Full access is required to view database history",403);
+  const before = Number(req.query.before ?? Number.MAX_SAFE_INTEGER);
+  if (!Number.isSafeInteger(before) || before < 1) fail("Invalid history cursor");
+  const entries = db.prepare("SELECT * FROM database_history WHERE database_id=? AND id<? ORDER BY id DESC")
+    .iterate(req.params.id,before);
+  const events = [];
+  for (const entry of entries) {
+    if (entry.page_id && !service.canReadRecordHistory(db, req.user.id, entry.page_id)) continue;
+    const safeVersion = (raw) => {
+      const state = json(raw, null);
+      if (!state?.cells) return state;
+      // History can hold IDs from relationships whose visibility changed after the snapshot.
+      const cells = json(state.cells);
+      const visible = {};
+      for (const prop of properties(db,req.params.id)) {
+        if (!Object.hasOwn(cells,prop.id)) continue;
+        visible[prop.id] = prop.type === "relation" ? (Array.isArray(cells[prop.id]) ? cells[prop.id] : []).filter((id) => {
+          const target=db.prepare("SELECT page_id FROM db_rows WHERE id=? AND database_id=?").get(id,prop.config.targetDatabaseId);
+          return target && service.canReadRecordHistory(db,req.user.id,target.page_id);
+        }) : cells[prop.id];
+      }
+      return {...state,cells:visible};
+    };
+    events.push({...entry,previous:safeVersion(entry.previous),current:safeVersion(entry.current)});
+    if (events.length === 51) break;
+  }
+  res.json({data:events.slice(0,50),next:events.length>50 ? events[49].id : null});
+}));
+router.post("/:id/data-history/:event/restore", manage((req,res,db) => {
+  const entry = db.prepare("SELECT * FROM database_history WHERE database_id=? AND id=?").get(req.params.id,req.params.event);
+  if (!entry) fail("History entry not found",404);
+  const previous = json(entry.previous,null);
+  const current = json(entry.current,null);
+  if (!previous) fail("This event has no previous version");
+  if (entry.kind === "record") {
+    can(db,req.user.id,entry.page_id,"edit");
+    if (!current) fail("Restore the item from Trash first",409);
+    const before = json(previous.cells);
+    const after = json(current.cells);
+    const updates = {};
+    for (const prop of properties(db,req.params.id)) {
+      if (service.COMPUTED.has(prop.type) || JSON.stringify(before[prop.id]) === JSON.stringify(after[prop.id])) continue;
+      updates[prop.id]=before[prop.id] ?? null;
+    }
+    if (!Object.keys(updates).length) fail("None of the changed fields exists in the current schema",409);
+    service.writeCells(db,req.user.id,req.params.id,entry.entity_id,updates);
+  } else {
+    if (!current || !db.prepare("SELECT id FROM db_properties WHERE id=? AND database_id=?").get(entry.entity_id,req.params.id))
+      fail("Deleted fields cannot be restored in place",409);
+    const { name, type, position } = previous;
+    const config = json(previous.config);
+    const live = properties(db,req.params.id).find((prop) => prop.id === entry.entity_id);
+    if ([type,live.type].includes("relation") && (type !== live.type || JSON.stringify(config) !== JSON.stringify(live.config)))
+      fail("Edit the relation in its property settings to protect reciprocal links",409);
+    service.patchProperty(db,req.user.id,req.params.id,entry.entity_id,{name,type,position,config});
+  }
+  res.json({data:{restored:true}});
+}));
 router.get(
   "/:id/schema",
   read((req, res, db, access) =>
@@ -273,6 +355,8 @@ function viewPayload(req, db, old = {}) {
     "endDateProperty",
     "coverProperty",
     "valueProperty",
+    "recurrenceProperty",
+    "dependencyProperty",
   ])
     if (config[key] && !props.some((p) => p.id === config[key]))
       fail(`Invalid ${key} property`);
@@ -710,31 +794,30 @@ router.post(
       .prepare("SELECT * FROM database_forms WHERE id=? AND database_id=?")
       .get(req.params.formId, req.params.id);
     if (!form) fail("Form not found", 404);
-    if (!form.is_open) fail("This form is closed", 409);
-    const cells = req.body.cells ?? {};
-    const questions = json(form.questions, []);
-    if (
-      Object.keys(cells).some(
-        (id) => !questions.some((q) => q.propertyId === id),
-      )
-    )
-      fail("Unexpected answer");
-    for (const q of questions)
-      if (
-        q.required &&
-        (cells[q.propertyId] === null ||
-          cells[q.propertyId] === undefined ||
-          cells[q.propertyId] === "" ||
-          (Array.isArray(cells[q.propertyId]) && !cells[q.propertyId].length))
-      )
-        fail(`Answer required: ${q.label}`);
-    res
-      .status(201)
-      .json({
-        data: service.createRow(db, req.user.id, req.params.id, { cells }),
-      });
+    res.status(201).json({
+      data: require("../services/forms").submitForm(db, req.user.id, form, req.body.cells ?? {}),
+    });
   }),
 );
+router.get("/:id/forms/:formId/link", manage((req,res,db) => {
+  const link = db.prepare("SELECT l.token FROM database_form_links l JOIN database_forms f ON f.id=l.form_id WHERE f.id=? AND f.database_id=?")
+    .get(req.params.formId,req.params.id);
+  res.json({data:link || null});
+}));
+router.put("/:id/forms/:formId/link", manage((req,res,db) => {
+  const form = db.prepare("SELECT id,is_open FROM database_forms WHERE id=? AND database_id=?")
+    .get(req.params.formId,req.params.id);
+  if (!form) fail("Form not found",404);
+  if (!form.is_open) fail("Open the form before creating a public link",409);
+  const token = require("node:crypto").randomBytes(24).toString("base64url");
+  db.prepare("INSERT INTO database_form_links VALUES (?,?) ON CONFLICT(form_id) DO UPDATE SET token=excluded.token").run(form.id,token);
+  res.json({data:{token}});
+}));
+router.delete("/:id/forms/:formId/link", manage((req,res,db) => {
+  db.prepare("DELETE FROM database_form_links WHERE form_id=(SELECT id FROM database_forms WHERE id=? AND database_id=?)")
+    .run(req.params.formId,req.params.id);
+  res.status(204).end();
+}));
 router.get(
   "/:id/chart",
   read((req, res, db) => {

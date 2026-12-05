@@ -11,12 +11,14 @@ function PageLinkBlock({
   pageId,
   publicContext,
   onCreated,
+  linkOptions = [],
 }) {
   const targetId = block.content?.subPageId;
   const [target, setTarget] = useState(null);
   const [title, setTitle] = useState("");
   const [editing, setEditing] = useState(!targetId);
   const [error, setError] = useState("");
+  const [linking, setLinking] = useState(false);
   const busy = useRef(false);
   useEffect(() => {
     let active = true;
@@ -68,8 +70,24 @@ function PageLinkBlock({
   if (!targetId && !canEdit) return null;
   return (
     <div className="my-1 rounded border border-gray-100 p-2 dark:border-gray-800">
-      {editing && canEdit ? (
-        <div className="flex gap-2">
+      {linking && canEdit ? (
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Existing page to link" value=""
+            className="min-w-0 max-w-full rounded border bg-transparent p-1 text-sm"
+            onChange={(event) => {
+              const subPageId = event.target.value;
+              if (!subPageId) return;
+              onUpdate({ subPageId });
+              setLinking(false);
+              setEditing(false);
+            }}>
+            <option value="">Choose a workspace page</option>
+            {linkOptions.map((page) => <option key={page.id} value={page.id}>{page.title}</option>)}
+          </select>
+          <button className="text-sm underline" onClick={() => setLinking(false)}>Cancel</button>
+        </div>
+      ) : editing && canEdit ? (
+        <div className="flex flex-wrap gap-2">
           <input
             autoFocus
             aria-label="Subpage title"
@@ -92,6 +110,9 @@ function PageLinkBlock({
           >
             Save page
           </button>
+          {!targetId && linkOptions.length > 0 && (
+            <button type="button" className="text-xs underline" onClick={() => setLinking(true)}>Link existing page</button>
+          )}
         </div>
       ) : (
         <div className="flex items-center gap-2">
@@ -131,8 +152,9 @@ function PageLinkBlock({
   );
 }
 function PrivatePageLink(props) {
-  const { refetch } = usePages();
-  return <PageLinkBlock {...props} onCreated={refetch} />;
+  const { pages, refetch } = usePages();
+  const options = pages.filter((page) => page.id !== props.pageId && !page.archived_at);
+  return <PageLinkBlock {...props} linkOptions={options} onCreated={refetch} />;
 }
 export default function SubPageBlock(props) {
   const context = useDocument();

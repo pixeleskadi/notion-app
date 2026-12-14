@@ -32,9 +32,10 @@ const AIPanel = ({ pageId, blocks = [], onClose }) => {
       const apiBase = import.meta.env.VITE_API_URL || '';
       const res = await fetch(`${apiBase}/api/ai/assist`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify({ command, content: pageContent, question, pageId })
       });

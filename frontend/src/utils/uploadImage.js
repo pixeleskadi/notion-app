@@ -6,7 +6,7 @@ const uploadImage = async (file, pageId) => {
 
   const res = await fetch("/api/upload/image", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: formData,
   });
 

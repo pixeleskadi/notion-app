@@ -18,7 +18,7 @@ export default function KnowledgeGraphPage() {
   const connections = graph.edges.filter((edge) =>
     (edge.from === selected || edge.to === selected) && (!kind || edge.kind === kind));
   const address = (node) => `/${node.type === "database" ? "databases" : "pages"}/${node.id}`;
-  return <div className="flex min-h-screen dark:bg-gray-950 dark:text-gray-100">
+  return <div className="flex min-h-screen workspace-canvas">
     <Sidebar/>
     <main className="ml-60 flex-1 min-w-0 p-6">
       <h1 className="text-2xl font-semibold">Workspace graph</h1>

@@ -1,0 +1,52 @@
+name: Linux client
+on:
+  push:
+    paths:
+      - 'clients/linux/**'
+      - '.github/workflows/linux-client.yml'
+      - 'frontend/public/workspace-192.png'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 clients/linux/build.py dist
+      - name: Install and run the packaged app
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ./dist/Personal-Workspace-Linux.deb xvfb xdotool
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/workspace-config"
+          mkdir -p "$XDG_CONFIG_HOME/personal-workspace"
+          echo 'http://127.0.0.1:18420' > "$XDG_CONFIG_HOME/personal-workspace/server"
+          python3 -u -m http.server 18420 --bind 127.0.0.1 --directory frontend/public > "$RUNNER_TEMP/workspace-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+          export LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          for i in {1..10}; do
+            if curl --noproxy '*' -fsS http://127.0.0.1:18420/workspace.webmanifest >/dev/null; then break; fi
+            sleep 1
+          done
+          dbus-run-session -- xvfb-run -a bash -e -c '
+            personal-workspace > "$RUNNER_TEMP/workspace-app.log" 2>&1 &
+            app=$!
+            trap "kill $app 2>/dev/null || true" EXIT
+            for i in {1..35}; do
+              kill -0 "$app" 2>/dev/null || break
+              if xdotool search --onlyvisible --name "^Personal Workspace$" >/dev/null &&
+                  grep -q "GET / HTTP" "$RUNNER_TEMP/workspace-http.log"; then exit 0; fi
+              sleep 1
+            done
+            xdotool search --name . getwindowname %@ 2>/dev/null || true
+            cat "$RUNNER_TEMP/workspace-app.log" "$RUNNER_TEMP/workspace-http.log"
+            exit 1
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Personal-Workspace-Linux
+          path: dist/Personal-Workspace-Linux.*
+          if-no-files-found: error

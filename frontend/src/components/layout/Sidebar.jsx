@@ -120,7 +120,7 @@ const Section = ({
       <div className="flex items-center justify-between px-2 py-1 group">
         <button
           onClick={() => setOpen((v) => !v)}
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide workspace-sidebar-muted transition-colors"
         >
           {open ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
           <Icon size={11} />
@@ -260,18 +260,19 @@ const Sidebar = () => {
   return (
     <>
     <button type="button" aria-controls="workspace-navigation" aria-expanded={mobileOpen}
-      className="md:hidden fixed top-2 left-2 z-40 rounded border bg-white dark:bg-gray-900 px-3 py-2 text-sm"
+      className="md:hidden fixed top-2 left-2 z-40 rounded border workspace-menu-toggle px-3 py-2 text-sm"
       onClick={()=>setMobileOpen(!mobileOpen)}>{mobileOpen ? "Close navigation" : "Menu"}</button>
     {mobileOpen && <button className="md:hidden fixed inset-0 z-20 bg-black/30" aria-label="Close navigation drawer" onClick={()=>setMobileOpen(false)} />}
-    <aside id="workspace-navigation" aria-label="Workspace navigation" className={`fixed left-0 top-0 bottom-0 w-64 bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 flex-col z-30 md:z-10 md:flex ${mobileOpen ? "flex pt-11" : "hidden"}`}>
+    <aside id="workspace-navigation" aria-label="Workspace navigation" className={`fixed left-0 top-0 bottom-0 w-64 workspace-sidebar border-r flex-col z-30 md:z-10 md:flex ${mobileOpen ? "flex pt-11" : "hidden"}`}>
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
+      <div className="flex items-center justify-between px-3 py-3 border-b workspace-sidebar-divider shrink-0">
         <span className="font-semibold text-sm text-gray-800 dark:text-gray-100">
           📝 My Workspace
         </span>
         <button
           onClick={toggleDark}
-          className="p-1 rounded text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+          aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+          className="p-1 rounded workspace-sidebar-muted hover:text-gray-700 dark:hover:text-gray-300"
         >
           {isDark ? <Sun size={14} /> : <Moon size={14} />}
         </button>
@@ -281,7 +282,7 @@ const Sidebar = () => {
       <div className="px-3 pt-2 shrink-0">
         <button
           onClick={() => setShowSearch(true)}
-          className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-xs text-gray-400 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 transition-colors"
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-xs workspace-sidebar-search workspace-sidebar-muted border hover:border-gray-300 dark:hover:border-gray-600 transition-colors"
         >
           <Search size={12} />
           <span className="flex-1 text-left">Search...</span>
@@ -365,7 +366,7 @@ const Sidebar = () => {
           }
         >
           {rootFolders.length === 0 ? (
-            <p className="text-[11px] text-gray-400 px-3 py-1">
+            <p className="text-[11px] workspace-sidebar-muted px-3 py-1">
               No folders yet — group pages into a MOC, project, or category.
             </p>
           ) : (
@@ -386,7 +387,7 @@ const Sidebar = () => {
         {/* Regular page tree */}
         <Section title="All pages" icon={FileText} defaultOpen={true}>
           {rootPages.length === 0 ? (
-            <p className="text-xs text-gray-400 dark:text-gray-500 px-3 py-1">
+            <p className="text-xs workspace-sidebar-muted px-3 py-1">
               No pages yet. Create one above!
             </p>
           ) : (
@@ -404,7 +405,7 @@ const Sidebar = () => {
       </nav>
 
       {/* Footer */}
-      <div className="px-3 py-3 border-t border-gray-200 dark:border-gray-700 space-y-1 shrink-0">
+      <div className="px-3 py-3 border-t workspace-sidebar-divider space-y-1 shrink-0">
         <button
           onClick={() => setShowImport(true)}
           className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded transition-colors"
@@ -425,13 +426,13 @@ const Sidebar = () => {
         <button onClick={() => navigate("/graph")} className="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-100 dark:hover:bg-gray-800 rounded">Workspace graph</button>
         <button
           onClick={() => navigate("/calendar")}
-          className="w-full text-left px-2 py-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded"
+          className="w-full text-left px-2 py-1.5 text-xs workspace-sidebar-muted hover:bg-gray-100 dark:hover:bg-gray-800 rounded"
         >
           Google Calendar
         </button>
         <button
           onClick={() => navigate("/settings")}
-          className="w-full text-left px-2 py-1.5 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded"
+          className="w-full text-left px-2 py-1.5 text-xs workspace-sidebar-muted hover:bg-gray-100 dark:hover:bg-gray-800 rounded"
         >
           Settings, export & Trash
         </button>

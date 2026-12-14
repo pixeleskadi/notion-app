@@ -127,7 +127,7 @@ const PageView = () => {
 
   if (loading)
     return (
-      <div className="flex h-screen">
+      <div className="flex h-screen workspace-canvas">
         <Sidebar />
         <div className="ml-64 flex-1 flex items-center justify-center">
           <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />

@@ -23,6 +23,7 @@ async function request(method, url, body, user = "a", extra = {}) {
   });
   return {
     status: r.status,
+    cookie: r.headers.get("set-cookie"),
     data: r.headers.get("content-type")?.includes("json")
       ? await r.json()
       : await r.text(),
@@ -490,4 +491,201 @@ test("a new dashboard is a private full-width page with empty editable columns",
   assert.equal(blocks.length, 1);
   assert.deepEqual(blocks[0].content.columns.map((c) => c.blocks), [[], [], []]);
   assert.equal((await request("GET", blocksUrl, undefined, "b")).status, 404);
+});
+
+test("sign-in email is private, unique, and usable with the existing password", async () => {
+  const password = "synthetic-workspace-test-pass";
+  const hash = require("bcryptjs").hashSync(password, 4);
+  db.prepare("UPDATE users SET password_hash=? WHERE id IN ('a','b')").run(hash);
+  assert.equal((await request("PATCH", "/api/auth/email", {
+    email: "one@example.test", currentPassword: "wrong",
+  })).status, 403);
+  const profile = await request("PATCH", "/api/auth/email", {
+    email: " One@Example.Test ", currentPassword: password,
+  });
+  assert.equal(profile.status, 200);
+  assert.equal(profile.data.data.email, "one@example.test");
+  assert.equal((await request("PATCH", "/api/auth/email", {
+    email: "ONE@example.test", currentPassword: password,
+  }, "b")).status, 409);
+  const directory = await request("GET", "/api/auth/users", undefined, "b");
+  assert.ok(directory.data.data.every((account) => !Object.hasOwn(account, "email")));
+  const login = await request("POST", "/api/auth/login", { identifier: "ONE@example.test", password }, null);
+  assert.equal(login.status, 200);
+  assert.equal(login.data.data.user.id, "a");
+  assert.equal((await request("POST", "/api/auth/login", { username: "a", password }, null)).status, 200);
+});
+
+test("Google login preserves workspace identity and requires the browser completion code", async (t) => {
+  const { OAuth2Client } = require("google-auth-library");
+  const configured = ["GOOGLE_SIGNIN_CLIENT_ID", "GOOGLE_SIGNIN_CLIENT_SECRET", "GOOGLE_SIGNIN_SIGNUP_EMAILS", "WORKSPACE_OPEN_SIGNUP", "PUBLIC_APP_URL"];
+  const old = Object.fromEntries(configured.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    GOOGLE_SIGNIN_CLIENT_ID: "fixture.google-client",
+    GOOGLE_SIGNIN_CLIENT_SECRET: "fixture-only",
+    GOOGLE_SIGNIN_SIGNUP_EMAILS: "selected@gmail.com, occupied@gmail.com",
+    WORKSPACE_OPEN_SIGNUP: "false",
+    PUBLIC_APP_URL: origin,
+  });
+  t.after(() => {
+    for (const key of configured) {
+      if (old[key] === undefined) delete process.env[key];
+      else process.env[key] = old[key];
+    }
+  });
+  const password = "synthetic-workspace-google-password";
+  const hash = require("bcryptjs").hashSync(password, 4);
+  db.prepare("UPDATE users SET password_hash=? WHERE id=?").run(hash, "a");
+  const identityByCode = new Map();
+  t.mock.method(OAuth2Client.prototype, "getToken", async ({ code, codeVerifier }) => {
+    assert.match(codeVerifier, /^[\w-]{43}$/);
+    return { tokens: { id_token: code } };
+  });
+  t.mock.method(OAuth2Client.prototype, "verifyIdToken", async ({ idToken, audience }) => {
+    assert.equal(audience, "fixture.google-client");
+    return { getPayload: () => identityByCode.get(idToken) };
+  });
+  const chooseAccount = async (flow, providerCode, subject = "google-account-a", nonceOverride, email = "a@example.test") => {
+    const url = new URL(flow.url);
+    assert.equal(url.searchParams.get("scope"), "openid email");
+    const nonce = url.searchParams.get("nonce");
+    assert.match(nonce, /^[\w-]{43}$/);
+    identityByCode.set(providerCode, {
+      nonce: nonceOverride ?? nonce, sub: subject, email_verified: true, email,
+    });
+    const callback = `/api/auth/google/callback?state=${url.searchParams.get("state")}&code=${providerCode}`;
+    const result = await request("GET", callback, undefined, null);
+    return { ...result, code: result.data.match(/<code>([0-9A-F]{8})<\/code>/)?.[1], callback };
+  };
+  const startLogin = async () => {
+    const response = await request("POST", "/api/auth/google/start", {}, null);
+    assert.equal(response.status, 200);
+    return response.data.data;
+  };
+
+  assert.equal((await request("POST", "/api/auth/google/link", { currentPassword: "wrong" })).status, 403);
+  const unlinked = await startLogin();
+  const unlinkedAccount = await chooseAccount(unlinked, "before-link");
+  assert.equal((await request("POST", "/api/auth/google/complete",
+    { ticket: unlinked.ticket, code: unlinkedAccount.code }, null)).status, 403);
+
+  const started = await request("POST", "/api/auth/google/link", { currentPassword: password });
+  assert.equal(started.status, 200);
+  const flow = started.data.data;
+  const confirmed = await chooseAccount(flow, "link-a");
+  assert.equal(confirmed.status, 200);
+  assert.ok(confirmed.code);
+  assert.equal((await request("GET", confirmed.callback, undefined, null)).status, 400);
+  assert.equal((await request("POST", "/api/auth/google/link/complete",
+    { ticket: flow.ticket, code: confirmed.code }, "b")).status, 410);
+  const linked = await request("POST", "/api/auth/google/link/complete", { ticket: flow.ticket, code: confirmed.code });
+  assert.equal(linked.data.data.user.id, "a");
+  assert.equal(linked.data.data.user.googleLinked, true);
+
+  const invalidNonce = await startLogin();
+  assert.equal((await chooseAccount(invalidNonce, "invalid", "google-account-a", "wrong")).status, 400);
+  const device = await startLogin();
+  const otherBrowser = await chooseAccount(device, "second-device");
+  assert.equal((await request("POST", "/api/auth/google/complete",
+    { ticket: device.ticket }, null)).status, 400);
+  const signedIn = await request("POST", "/api/auth/google/complete",
+    { ticket: device.ticket, code: otherBrowser.code }, null);
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.data.data.user.id, "a");
+  assert.match(signedIn.cookie, /Max-Age=2592000/);
+  assert.equal((await request("POST", "/api/auth/google/complete",
+    { ticket: device.ticket, code: otherBrowser.code }, null)).status, 410);
+  const unlink = await request("DELETE", "/api/auth/google/link", { currentPassword: password });
+  assert.equal(unlink.data.data.user.googleLinked, false);
+  assert.equal((await request("GET", "/api/auth/me")).status, 401);
+  assert.equal((await request("GET", "/api/auth/me", undefined, null, {
+    cookie: signedIn.cookie.split(";")[0],
+  })).status, 401);
+
+  const googleLogin = async (subject, email) => {
+    const pending = await startLogin();
+    const completed = await chooseAccount(pending, subject, subject, undefined, email);
+    assert.equal(completed.status, 200);
+    return request("POST", "/api/auth/google/complete", { ticket: pending.ticket, code: completed.code }, null);
+  };
+  db.prepare("UPDATE users SET email=? WHERE id=?").run("occupied@gmail.com", "b");
+  assert.equal((await googleLogin("existing-email", "occupied@gmail.com")).status, 403);
+  const signup = await googleLogin("new-google-account", "Selected@gmail.com");
+  assert.equal(signup.status, 200);
+  assert.deepEqual(signup.data.data.user, {
+    id: signup.data.data.user.id, username: "selected", email: "selected@gmail.com",
+    googleLinked: true, hasPassword: false, workspaceMember: false,
+  });
+  assert.equal(signup.data.data.token, undefined);
+  assert.match(signup.cookie, /HttpOnly/);
+  const cookie = signup.cookie.split(";")[0];
+  const authenticated = { cookie };
+  const profile = await request("GET", "/api/auth/me", undefined, null, authenticated);
+  assert.equal(profile.data.data.id, signup.data.data.user.id);
+  assert.ok(profile.data.data.sessionExpiresAt > Date.now() + 29 * 86400000);
+  const ownerPage = db.prepare("SELECT id FROM pages WHERE owner_id='a' AND sharing='private' LIMIT 1").get().id;
+  assert.equal((await request("GET", `/api/pages/${ownerPage}`, undefined, null, authenticated)).status, 404);
+  const another = await googleLogin("new-google-account", "selected@gmail.com");
+  assert.equal(another.data.data.user.id, signup.data.data.user.id);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE email=?").get("selected@gmail.com").n, 1);
+  assert.equal((await request("POST", "/api/auth/logout", {}, null, authenticated)).status, 204);
+  assert.equal((await request("GET", "/api/auth/me", undefined, null, authenticated)).status, 401);
+  db.prepare("UPDATE auth_sessions SET expires_at=? WHERE user_id=?")
+    .run(Date.now() - 1, signup.data.data.user.id);
+  assert.equal((await request("GET", "/api/auth/me", undefined, null, {
+    cookie: another.cookie.split(";")[0],
+  })).status, 401);
+  process.env.WORKSPACE_OPEN_SIGNUP = "true";
+  const open = await googleLogin("open-google-account", "anyone@gmail.com");
+  assert.equal(open.status, 200);
+  assert.equal(open.data.data.user.email, "anyone@gmail.com");
+});
+
+test("email signup accounts have isolated pages and can sign in on a second device", async (t) => {
+  const old = process.env.WORKSPACE_OPEN_SIGNUP;
+  t.after(() => {
+    if (old === undefined) delete process.env.WORKSPACE_OPEN_SIGNUP;
+    else process.env.WORKSPACE_OPEN_SIGNUP = old;
+  });
+  const signup = { email: "independent-workspace-user@gmail.com", password: "synthetic-signup-password" };
+  process.env.WORKSPACE_OPEN_SIGNUP = "false";
+  assert.equal((await request("POST", "/api/auth/register", signup, null)).status, 403);
+  process.env.WORKSPACE_OPEN_SIGNUP = "true";
+  assert.equal((await request("POST", "/api/auth/register", { ...signup, email: "malformed" }, null)).status, 400);
+  const session = await request("POST", "/api/auth/register", signup, null);
+  assert.equal(session.status, 201);
+  assert.equal(session.data.data.user.email, signup.email);
+  assert.equal(session.data.data.user.workspaceMember, false);
+  assert.equal((await request("POST", "/api/auth/register", { ...signup, email: signup.email.toUpperCase() }, null)).status, 409);
+  assert.equal((await request("POST", "/api/auth/register", {
+    username: signup.email, password: signup.password,
+  }, null)).status, 409);
+  assert.equal((await request("POST", "/api/auth/register", {
+    username: "legacy-signup", password: signup.password,
+  }, null)).status, 201);
+  const cookie = { cookie: session.cookie.split(";")[0] };
+  const own = await request("POST", "/api/pages", { title: "New account page" }, null, cookie);
+  assert.equal(own.status, 201);
+  const version = db.prepare("SELECT auth_version FROM users WHERE id='a'").get().auth_version;
+  tokens.a = jwt.sign({ id: "a", username: "a", version }, process.env.JWT_SECRET);
+  const shared = await page("Legacy shared page");
+  assert.equal((await request("PATCH", `/api/pages/${shared.id}`, { sharing: "shared" })).status, 200);
+  assert.equal((await request("GET", `/api/pages/${shared.id}`, undefined, "b")).status, 200);
+  assert.equal((await request("GET", `/api/pages/${shared.id}`, undefined, null, cookie)).status, 404);
+  const grant = await request("POST", `/api/permissions/${shared.id}/permissions`, {
+    user_id: session.data.data.user.id, level: "view",
+  });
+  assert.equal(grant.status, 200);
+  assert.equal((await request("GET", `/api/pages/${shared.id}`, undefined, null, cookie)).status, 200);
+  assert.equal((await request("GET", `/api/pages/${own.data.data.id}`)).status, 404);
+  const secondDevice = await request("POST", "/api/auth/login", {
+    identifier: signup.email.toUpperCase(), password: signup.password, browserSession: true,
+  }, null);
+  assert.equal(secondDevice.status, 200);
+  const secondCookie = { cookie: secondDevice.cookie.split(";")[0] };
+  assert.notEqual(secondCookie.cookie, cookie.cookie);
+  assert.equal((await request("GET", `/api/pages/${own.data.data.id}`, undefined, null, secondCookie)).status, 200);
+  assert.equal((await request("POST", "/api/auth/logout", {}, null, cookie)).status, 204);
+  assert.equal((await request("GET", "/api/auth/me", undefined, null, cookie)).status, 401);
+  assert.equal((await request("GET", "/api/auth/me", undefined, null, secondCookie)).status, 200);
 });

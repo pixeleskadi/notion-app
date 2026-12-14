@@ -1,3 +1,4 @@
+import GoogleSignIn from "../components/shared/GoogleSignIn";
 import InstallWorkspace from "../components/shared/InstallWorkspace";
 import { offlineEnabled, setOfflineWorkspace } from "../utils/offlineWorkspace.js";
 import React, { useEffect, useState } from "react";
@@ -25,7 +26,10 @@ export default function SettingsPage() {
       currentPassword: "",
       newPassword: "",
     });
-  const { logout } = useAuth();
+  const { user, logout, changeEmail } = useAuth();
+  const [email, setEmail] = useState(user?.email || "");
+  const [emailPassword, setEmailPassword] = useState("");
+  const [emailSaved, setEmailSaved] = useState(false);
   const { refetch, pages } = usePages();
   const load = async () => {
     try {
@@ -63,7 +67,7 @@ export default function SettingsPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return (
-    <div className="flex min-h-screen bg-white dark:bg-gray-950">
+    <div className="flex min-h-screen workspace-canvas">
       <Sidebar />
       <main className="ml-60 flex-1 p-8 max-w-4xl text-gray-800 dark:text-gray-100">
         <h1 className="text-3xl font-bold mb-8">Personal workspace settings</h1>
@@ -72,6 +76,34 @@ export default function SettingsPage() {
             {error}
           </p>
         )}
+        {user?.hasPassword !== false && <section className="border rounded-xl p-5 mb-6">
+          <h2 className="text-xl font-semibold">Sign-in email</h2>
+          <p className="text-sm text-gray-500 my-3">Use this email and your existing password to sign in on your devices.</p>
+          <form className="flex flex-col gap-3 max-w-sm" onSubmit={(event) => {
+            event.preventDefault();
+            setEmailSaved(false);
+            run(async () => {
+              await changeEmail(email, emailPassword);
+              setEmail(email.trim().toLowerCase());
+              setEmailPassword("");
+              setEmailSaved(true);
+            });
+          }}>
+            <label className="block text-sm">Email address
+              <input type="email" autoComplete="email" required maxLength={254} value={email}
+                onChange={(event) => { setEmail(event.target.value); setEmailSaved(false); }}
+                className="block mt-1 w-full p-2 border rounded bg-transparent" />
+            </label>
+            <label className="block text-sm">Current password
+              <input type="password" autoComplete="current-password" required value={emailPassword}
+                onChange={(event) => setEmailPassword(event.target.value)}
+                className="block mt-1 w-full p-2 border rounded bg-transparent" />
+            </label>
+            <button disabled={busy} className="px-4 py-2 bg-gray-100 dark:bg-gray-800 rounded">Save email</button>
+            {emailSaved && <p role="status" className="text-sm">Email saved.</p>}
+          </form>
+        </section>}
+        <GoogleSignIn link />
         <InstallWorkspace />
         <section className="border rounded-xl p-5 mb-6">
           <h2 className="text-xl font-semibold">Google Calendar</h2>
@@ -193,7 +225,7 @@ export default function SettingsPage() {
               </Link>
             ))}
         </section>
-        <section className="border rounded-xl p-5">
+        {user?.hasPassword !== false && <section className="border rounded-xl p-5">
           <h2 className="text-xl font-semibold mb-3">Change password</h2>
           <form
             onSubmit={(e) => {
@@ -237,7 +269,7 @@ export default function SettingsPage() {
               Change password and sign out
             </button>
           </form>
-        </section>
+        </section>}
       </main>
     </div>
   );

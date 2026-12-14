@@ -488,7 +488,7 @@ export default function BlockEditor({
         updateBlock: canEdit ? update : null,
       }}
     >
-      <div className="min-h-[200px] text-gray-800 dark:text-gray-200">
+      <div data-workspace-uncommitted={saving || error ? "" : undefined} className="min-h-[200px] text-gray-800 dark:text-gray-200">
         {savedDraft && <section className="my-2 border rounded p-2 text-sm" aria-label="Recover local draft">
         <p>A draft from this browser is available.</p>
         {canonicalBlocks(savedDraft.baseline) === canonicalBlocks(acknowledged.current) && <button className="underline mr-3" onClick={()=>{

@@ -28,7 +28,9 @@ function getAccess(db, userId, pageId, options = {}) {
     const candidate =
       cursor.owner_id === userId
         ? "full"
-        : cursor.sharing === "shared" && userId
+        : cursor.sharing === "shared" && userId &&
+          db.prepare("SELECT COUNT(*) AS count FROM users WHERE id IN (?,?) AND workspace_member=1")
+            .get(userId, cursor.owner_id).count === 2
           ? "edit"
           : cursor.sharing === "public"
             ? "view"

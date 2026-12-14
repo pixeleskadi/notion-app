@@ -1,5 +1,6 @@
 const prefix = "workspace-offline:";
 const optIn = prefix + "enabled";
+const cookieSession = "workspace-session";
 const TTL = 7 * 86400000;
 const maxEntry = 1024 * 1024;
 const maxTotal = 3 * maxEntry;
@@ -7,12 +8,27 @@ const maxTotal = 3 * maxEntry;
 function session() {
   try {
     const token = localStorage.getItem("notion_token");
+    if (!token) {
+      const saved = JSON.parse(localStorage.getItem(cookieSession));
+      return typeof saved?.id === "string" && saved.expiresAt > Date.now() ? saved.id : null;
+    }
     const segment = token?.split(".")[1] || "";
     const { id, exp } = JSON.parse(atob(segment.replaceAll("-", "+").replaceAll("_", "/")));
     return typeof id === "string" && exp > Date.now() / 1000 ? id : null;
   } catch { return null; }
 }
 export const offlineEnabled = () => !!session() && localStorage.getItem(optIn) === session();
+
+export function rememberOfflineSession(id, expiresAt) {
+  const previous = session();
+  if (previous && previous !== id) clearOfflineWorkspace();
+  if (Number.isFinite(expiresAt)) localStorage.setItem(cookieSession, JSON.stringify({ id, expiresAt }));
+}
+
+export function forgetOfflineSession() {
+  localStorage.removeItem(cookieSession);
+  clearOfflineWorkspace();
+}
 
 export function clearOfflineWorkspace() {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
@@ -62,6 +78,7 @@ function cacheKey(config) {
 }
 
 export function captureOfflineResponse(response) {
+  if (response.config.url === "/auth/me" && response.data?.data?.id !== session()) return;
   const key = cacheKey(response.config);
   if (key) store(key, response.data);
 }

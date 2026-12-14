@@ -14,7 +14,7 @@ export default function InboxPage() {
   const reload=()=>api.get("/jobs/inbox").then(({data})=>setItems(data.data)).catch((e)=>setError(e.response?.data?.error || e.message));
   useEffect(()=>{reload(); const timer=setInterval(reload,15000);return()=>clearInterval(timer);},[]);
   async function update(fn) {setError("");try{await fn();await reload();}catch(e){setError(e.response?.data?.error || e.message);}}
-  return <div className="flex min-h-screen dark:bg-gray-950 dark:text-gray-100"><Sidebar/><main className="ml-64 flex-1 p-6">
+  return <div className="flex min-h-screen workspace-canvas"><Sidebar/><main className="ml-64 flex-1 p-6">
     <h1 className="text-3xl font-semibold">Inbox</h1>
     {error && <p role="alert" className="text-red-600">{error}</p>}
     <form className="mt-6 grid gap-3 max-w-xl" onSubmit={(event)=>{

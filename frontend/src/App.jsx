@@ -10,6 +10,7 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PageProvider } from "./context/PageContext";
 import { SidebarOrgProvider } from "./context/SidebarOrgContext";
 import { ToastProvider } from "./context/ToastContext";
+import WorkspaceUpdate from "./components/shared/WorkspaceUpdate";
 import LoginPage from "./pages/LoginPage";
 import HomePage from "./pages/HomePage";
 import PageView from "./pages/PageView";
@@ -39,8 +40,10 @@ const App = () => {
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
+          <WorkspaceUpdate />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<LoginPage key="signup" signup />} />
             <Route path="/forms/:token" element={<PublicFormPage />} />
             <Route path="/public/:id" element={<PublicPageView />} />
             <Route element={<ProtectedLayout />}>

@@ -1,0 +1,211 @@
+#!/usr/bin/python3
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit, urlunsplit
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gio, GLib, Gtk, WebKit2
+
+
+def workspace_origin(value):
+    if not value:
+        return None
+    try:
+        url = urlsplit(value.strip())
+        host = url.hostname
+        if (not host or url.username is not None or url.password is not None
+                or any(char.isspace() or char in "/\\%" for char in host)):
+            return None
+        if url.scheme != "https" and not (
+            url.scheme == "http" and host in {"localhost", "127.0.0.1", "::1"}
+        ):
+            return None
+        port = url.port
+        if port == 0:
+            return None
+        if port == (443 if url.scheme == "https" else 80):
+            port = None
+        authority = f"[{host}]" if ":" in host else host
+        if port is not None:
+            authority += f":{port}"
+        return urlunsplit((url.scheme, authority, "", "", ""))
+    except ValueError:
+        return None
+
+
+def open_external(value):
+    try:
+        destination = urlsplit(value)
+        if (destination.scheme in {"https", "http"} and destination.hostname
+                and destination.username is None and destination.password is None):
+            Gio.AppInfo.launch_default_for_uri(value, None)
+    except (ValueError, GLib.Error):
+        pass
+
+
+class Workspace(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="com.personalworkspace.client")
+        self.window = None
+        self.origin = None
+        self.config = Path(GLib.get_user_config_dir()) / "personal-workspace" / "server"
+
+    def do_activate(self):
+        if self.window:
+            self.window.present()
+            return
+        self.window = Gtk.ApplicationWindow(application=self, title="Personal Workspace")
+        self.window.set_default_size(1120, 780)
+        self.window.set_icon_name("com.personalworkspace.client")
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.window.add(layout)
+
+        data = Path(GLib.get_user_data_dir()) / "personal-workspace"
+        cache = Path(GLib.get_user_cache_dir()) / "personal-workspace"
+        manager = WebKit2.WebsiteDataManager(base_data_directory=str(data), base_cache_directory=str(cache))
+        context = WebKit2.WebContext.new_with_website_data_manager(manager)
+        self.web = WebKit2.WebView.new_with_context(context)
+        self.web.connect("decide-policy", self.decide_policy)
+        self.web.connect("load-changed", self.load_changed)
+        self.web.connect("load-failed", self.load_failed)
+        context.connect("download-started", self.download_started)
+
+        menu = Gtk.MenuBar()
+        workspace_menu = Gtk.MenuItem(label="Workspace")
+        workspace_actions = Gtk.Menu()
+        workspace_menu.set_submenu(workspace_actions)
+        for label, action in (
+            ("Server settings…", self.toggle_settings),
+            ("Go back", lambda _: self.web.go_back()),
+            ("Reload", self.reload),
+            ("Open in Browser", lambda _: open_external(self.web.get_uri() or self.origin or "")),
+        ):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", action)
+            workspace_actions.append(item)
+        menu.append(workspace_menu)
+        layout.pack_start(menu, False, False, 0)
+
+        self.connection_bar = Gtk.Box(spacing=7, margin=9)
+        layout.pack_start(self.connection_bar, False, False, 0)
+        self.address = Gtk.Entry(placeholder_text="https://your-workspace.example")
+        self.address.get_accessible().set_name("Workspace address")
+        self.address.connect("activate", self.connect_workspace)
+        self.connection_bar.pack_start(self.address, True, True, 0)
+        connect = Gtk.Button(label="Connect")
+        connect.connect("clicked", self.connect_workspace)
+        self.connection_bar.pack_start(connect, False, False, 0)
+
+        self.status = Gtk.Label(label="Enter the HTTPS address of your shared workspace.", xalign=0, margin=9)
+        layout.pack_start(self.status, False, False, 0)
+        layout.pack_start(self.web, True, True, 0)
+        self.window.show_all()
+        try:
+            self.address.set_text(self.config.read_text().strip())
+        except FileNotFoundError:
+            self.address.grab_focus()
+        else:
+            self.connect_workspace()
+
+    def show_status(self, text):
+        self.status.set_text(text)
+        self.status.set_visible(bool(text))
+
+    def toggle_settings(self, *_):
+        editing = not self.connection_bar.get_visible()
+        self.connection_bar.set_visible(editing)
+        if editing:
+            self.address.grab_focus()
+
+    def connect_workspace(self, *_):
+        origin = workspace_origin(self.address.get_text())
+        if origin is None:
+            self.show_status("Use an HTTPS workspace address, or a loopback address on this computer.")
+            return
+        scratch = None
+        try:
+            self.config.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with NamedTemporaryFile(mode="w", dir=self.config.parent, delete=False) as file:
+                scratch = Path(file.name)
+                file.write(origin + "\n")
+            scratch.replace(self.config)
+        except OSError:
+            self.show_status("Could not save the workspace address.")
+            return
+        finally:
+            if scratch:
+                scratch.unlink(missing_ok=True)
+
+        self.origin = origin
+        self.address.set_text(origin)
+        self.connection_bar.hide()
+        self.show_status("Connecting…")
+        self.web.load_uri(origin + "/")
+
+    def reload(self, *_):
+        if self.web.get_uri():
+            self.web.reload()
+        elif self.origin:
+            self.connect_workspace()
+
+    def load_changed(self, view, event):
+        if event == WebKit2.LoadEvent.COMMITTED:
+            self.show_status("")
+
+    def load_failed(self, _, event, url, error):
+        if not error.matches(WebKit2.NetworkError.quark(), WebKit2.NetworkError.CANCELLED):
+            self.show_status("Could not connect. Check the address and make sure the workspace server is running.")
+        return False
+
+    def decide_policy(self, view, decision, kind):
+        if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            if decision.is_main_frame_main_resource() and workspace_origin(decision.get_request().get_uri()) != self.origin:
+                decision.ignore()
+            elif not decision.is_mime_type_supported():
+                decision.download()
+            else:
+                decision.use()
+            return True
+
+        action = decision.get_navigation_action()
+        destination = action.get_request().get_uri()
+        local = self.origin is not None and workspace_origin(destination) == self.origin
+        if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+            decision.ignore()
+            if local:
+                view.load_uri(destination)
+            elif action.is_user_gesture():
+                open_external(destination)
+        elif local:
+            decision.use()
+        else:
+            decision.ignore()
+            if action.is_user_gesture():
+                open_external(destination)
+            else:
+                self.show_status("To continue on another site, open the workspace in your browser.")
+        return True
+
+    def download_started(self, _, download):
+        download.connect("decide-destination", self.choose_download)
+
+    def choose_download(self, download, filename):
+        dialog = Gtk.FileChooserNative.new(
+            "Save download", self.window, Gtk.FileChooserAction.SAVE, "Save", "Cancel"
+        )
+        dialog.set_current_name(filename)
+        dialog.set_do_overwrite_confirmation(True)
+        if dialog.run() == Gtk.ResponseType.ACCEPT and dialog.get_uri():
+            download.set_allow_overwrite(True)
+            download.set_destination(dialog.get_uri())
+        else:
+            download.cancel()
+        dialog.destroy()
+        return True
+
+
+if __name__ == "__main__":
+    raise SystemExit(Workspace().run())

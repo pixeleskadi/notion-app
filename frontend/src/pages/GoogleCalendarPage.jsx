@@ -45,7 +45,7 @@ export default function GoogleCalendarPage() {
     }
   };
   return (
-    <div className="flex min-h-screen bg-white dark:bg-gray-950">
+    <div className="flex min-h-screen workspace-canvas">
       <Sidebar />
       <main className="ml-60 flex-1 p-8 text-gray-800 dark:text-gray-100 max-w-5xl">
         <div className="flex justify-between">

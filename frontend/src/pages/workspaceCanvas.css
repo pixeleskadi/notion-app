@@ -10,14 +10,24 @@
   color: var(--workspace-ink);
 }
 .dark .workspace-canvas {
-  --workspace-paper: #1b211d;
-  --workspace-panel: #252f29;
+  --workspace-paper: #323233;
+  --workspace-panel: #3a3a3b;
   --workspace-ink: #efeee6;
-  --workspace-muted: #b2bdb4;
-  --workspace-line: #3c4740;
+  --workspace-muted: #bfc0bc;
+  --workspace-line: #4b4b4d;
   --workspace-accent: #9acbb1;
-  --workspace-hover: #2e4139;
+  --workspace-hover: #414143;
 }
+.workspace-sidebar,
+.workspace-menu-toggle { background: var(--workspace-paper); }
+.workspace-sidebar,
+.workspace-sidebar-divider,
+.workspace-menu-toggle { border-color: var(--workspace-line); }
+.workspace-sidebar-search {
+  background: var(--workspace-panel);
+  border-color: var(--workspace-line);
+}
+.workspace-sidebar-muted { color: var(--workspace-muted); }
 .workspace-canvas button,
 .workspace-canvas summary { transition: background-color 150ms, color 150ms, opacity 150ms; }
 .workspace-canvas :is(button, a, input, select, summary):focus-visible {

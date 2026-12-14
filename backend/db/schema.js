@@ -272,15 +272,26 @@ function runSchema(db) {
     if (!commentColumns.has(name))
       db.exec(`ALTER TABLE comments ADD COLUMN ${name} ${definition}`);
   }
-  if (
-    !db
-      .prepare("PRAGMA table_info(users)")
-      .all()
-      .some((c) => c.name === "auth_version")
-  )
-    db.exec(
-      "ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0",
+  const userColumns = new Set(db.prepare("PRAGMA table_info(users)").all().map((column) => column.name));
+  if (!userColumns.has("auth_version"))
+    db.exec("ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0");
+  if (!userColumns.has("email"))
+    db.exec("ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE");
+  if (!userColumns.has("google_subject"))
+    db.exec("ALTER TABLE users ADD COLUMN google_subject TEXT");
+  if (!userColumns.has("workspace_member"))
+    db.exec("ALTER TABLE users ADD COLUMN workspace_member INTEGER NOT NULL DEFAULT 1");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email)");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_google_unique ON users(google_subject)");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      auth_version INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions(expires_at);
+  `);
   require("./databaseSchema").runDatabaseSchema(db);
   require("./searchSchema").installSearch(db);
   require("./queryIndex").installQueryIndex(db);

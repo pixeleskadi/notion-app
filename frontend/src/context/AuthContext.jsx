@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import api from "../utils/api";
-import { clearOfflineWorkspace } from "../utils/offlineWorkspace.js";
+import { forgetOfflineSession, rememberOfflineSession } from "../utils/offlineWorkspace.js";
 
 const AuthContext = createContext();
 
@@ -15,32 +15,48 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("notion_token");
-    if (!token) {
-      setLoading(false);
-      return;
-    }
     api
-      .get("/auth/me")
-      .then((res) => setUser(res.data.data))
+      .get("/auth/me", { skipUnauthorizedRedirect: true })
+      .then(({ data }) => {
+        rememberOfflineSession(data.data.id, data.data.sessionExpiresAt);
+        setUser(data.data);
+      })
       .catch(() => {
-        localStorage.removeItem("notion_token");
         setUser(null);
       })
       .finally(() => setLoading(false));
   }, []);
 
-  const login = async (username, password) => {
+  const acceptSession = ({ token, user, sessionExpiresAt }) => {
+    forgetOfflineSession();
+    if (token) localStorage.setItem("notion_token", token);
+    else localStorage.removeItem("notion_token");
+    rememberOfflineSession(user.id, sessionExpiresAt);
+    setUser(user);
+  };
+
+  const login = async (identifier, password) => {
     try {
-      const res = await api.post("/auth/login", { username, password });
-      const { token, user } = res.data.data;
-      clearOfflineWorkspace();
-      localStorage.setItem("notion_token", token);
-      setUser(user);
-      return true;
-    } catch {
-      return false;
+      const res = await api.post("/auth/login", { identifier, password, browserSession: true });
+      acceptSession(res.data.data);
+      return null;
+    } catch (error) {
+      if (error.response?.status === 401) return "Invalid email, username, or password.";
+      return error.response?.data?.error || "Could not reach your workspace. Try again.";
     }
+  };
+  const register = async (email, password) => {
+    try {
+      const res = await api.post("/auth/register", { email, password });
+      acceptSession(res.data.data);
+      return null;
+    } catch (error) {
+      return error.response?.data?.error || "Could not reach your workspace. Try again.";
+    }
+  };
+  const changeEmail = async (email, currentPassword) => {
+    const response = await api.patch("/auth/email", { email, currentPassword });
+    setUser(response.data.data);
   };
 
   useEffect(() => {
@@ -59,14 +75,14 @@ export const AuthProvider = ({ children }) => {
       await api.post("/auth/logout");
     } catch {}
     localStorage.removeItem("notion_token");
-    clearOfflineWorkspace();
+    forgetOfflineSession();
     setUser(null);
     window.location.href = "/login";
   };
 
   // Don't block the whole app — just pass loading down
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, register, logout, changeEmail, acceptSession, setUser, loading }}>
       {loading ? (
         <div className="min-h-screen flex items-center justify-center bg-white dark:bg-gray-950">
           <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />

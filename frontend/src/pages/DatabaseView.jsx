@@ -51,7 +51,7 @@ export default function DatabaseView() {
     }
   };
   return (
-    <div className="flex min-h-screen bg-white dark:bg-gray-950 text-gray-800 dark:text-gray-100">
+    <div className="flex min-h-screen workspace-canvas">
       <Sidebar />
       <main className="ml-64 flex-1 min-w-0">
         <header className="flex items-center justify-between gap-3 px-6 py-3 border-b border-gray-100 dark:border-gray-800">

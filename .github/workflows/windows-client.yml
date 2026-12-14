@@ -1,0 +1,66 @@
+name: Windows client
+on:
+  push:
+    paths:
+      - 'clients/windows/**'
+      - '.github/workflows/windows-client.yml'
+      - 'frontend/public/workspace-192.png'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: clients/windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build Windows client
+        run: |
+          python make-icon.py
+          dotnet publish -c Release -o publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path 'publish/Personal Workspace.exe')) { throw 'Windows executable is missing' }
+      - name: Build installer
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --no-progress --yes
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $compiler setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test installer
+        run: |
+          $installer = Start-Process "dist/Personal-Workspace-Windows-x64-Setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\workspace-client-smoke' -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { exit $installer.ExitCode }
+          $executable = 'C:\workspace-client-smoke\Personal Workspace.exe'
+          if (!(Test-Path $executable)) { throw 'Installed executable is missing' }
+          $settings = Join-Path $env:LOCALAPPDATA 'Personal Workspace'
+          New-Item -ItemType Directory -Path $settings -Force | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $settings 'workspace-url.txt'), 'http://127.0.0.1:18423')
+          $webLog = Join-Path $env:RUNNER_TEMP 'workspace-windows-http.log'
+          $server = Start-Process python -ArgumentList '-u','-m','http.server','18423','--bind','127.0.0.1' -RedirectStandardError $webLog -PassThru
+          $app = Start-Process $executable -PassThru
+          try {
+            for ($i = 0; $i -lt 20; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw 'App exited before displaying the workspace' }
+              if ($app.MainWindowHandle -ne 0 -and (Select-String -Quiet -Path $webLog -Pattern 'GET / HTTP')) { exit 0 }
+            }
+            Get-Content $webLog
+            throw 'The app did not connect to the test workspace'
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+            if (!$server.HasExited) { Stop-Process -Id $server.Id }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Personal-Workspace-Windows-x64
+          path: clients/windows/dist/Personal-Workspace-Windows-x64-Setup.exe
+          if-no-files-found: error

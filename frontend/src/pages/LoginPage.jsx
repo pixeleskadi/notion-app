@@ -1,93 +1,79 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import GoogleSignIn from "../components/shared/GoogleSignIn";
 import { useAuth } from "../context/AuthContext";
-import { useNavigate } from "react-router-dom";
-import { useToast } from "../context/ToastContext";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import api from "../utils/api";
 
-const LoginPage = () => {
-  const { login } = useAuth();
+export default function LoginPage({ signup = false }) {
+  const { user, login, register } = useAuth();
   const navigate = useNavigate();
-  const { showToast } = useToast();
-  const [username, setUsername] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [registration, setRegistration] = useState(null);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get("/auth/registration", { signal: controller.signal })
+      .then(({ data }) => setRegistration(Boolean(data.data.enabled)))
+      .catch(() => { if (!controller.signal.aborted) setRegistration(false); });
+    return () => controller.abort();
+  }, []);
+
+  if (user) return <Navigate to="/home" replace />;
+  if (signup && registration === false) return <Navigate to="/login" replace />;
+
+  const submit = async (event) => {
+    event.preventDefault();
     setLoading(true);
     setError("");
-
-    const success = await login(username, password);
-    if (success) {
-      navigate("/home");
-    } else {
-      setError("Invalid username or password");
-      showToast("Invalid username or password", "error");
-    }
+    const problem = await (signup ? register(identifier, password) : login(identifier, password));
+    if (!problem) navigate("/home", { replace: true });
+    else setError(problem);
     setLoading(false);
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="w-full max-w-xs space-y-6">
-        <div className="text-center">
-          <h1 className="block text-3xl font-bold text-gray-900">
-            Personal Workspace
-          </h1>
-          <p className="mt-2 text-sm text-gray-600">
-            Sign in to your workspace
-          </p>
-        </div>
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label
-              htmlFor="username"
-              className="block text-sm font-medium text-gray-700 mb-2"
-            >
-              Username
-            </label>
+    <main className="workspace-canvas min-h-dvh flex items-center justify-center px-6 py-12">
+      <div className="w-full max-w-sm">
+        <img src="/workspace-192.png" alt="" className="w-12 h-12 rounded-xl mb-6" />
+        <h1 className="text-3xl font-bold tracking-tight">{signup ? "Create your account" : "Personal Workspace"}</h1>
+        <form onSubmit={submit} className="space-y-5 mt-7">
+          <label className="block text-sm font-medium">
+            {signup ? "Email address" : "Email or username"}
             <input
-              id="username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              className="block w-full rounded-md border-0 py-1.5 pl-1 pr-3 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+              name={signup ? "email" : "username"} type={signup ? "email" : "text"}
+              autoComplete="username" autoCapitalize="none" spellCheck={false}
+              value={identifier} onChange={(event) => setIdentifier(event.target.value)} required
+              maxLength={254}
+              className="mt-1.5 block w-full rounded-lg border border-gray-300 px-3 py-2 bg-transparent dark:border-gray-600"
             />
-          </div>
-          <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-gray-700 mb-2"
-            >
-              Password
-            </label>
+          </label>
+          <label className="block text-sm font-medium">
+            Password
             <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="block w-full rounded-md border-0 py-1.5 pl-1 pr-3 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+              name="password" type="password" autoComplete={signup ? "new-password" : "current-password"}
+              value={password} onChange={(event) => setPassword(event.target.value)} required
+              minLength={signup ? 12 : undefined} maxLength={signup ? 72 : 1024}
+              aria-describedby={signup ? "signup-password-hint" : undefined}
+              className="mt-1.5 block w-full rounded-lg border border-gray-300 px-3 py-2 bg-transparent dark:border-gray-600"
             />
-          </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
-            >
-              {loading ? "Signing in..." : "Sign in"}
-            </button>
-          </div>
+            {signup && <span id="signup-password-hint" className="mt-1.5 block text-xs text-gray-500 dark:text-gray-400">Use at least 12 characters.</span>}
+          </label>
+          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+          <button type="submit" disabled={loading || (signup && registration !== true)}
+            className="w-full rounded-lg bg-emerald-800 hover:bg-emerald-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-70">
+            {signup ? (loading ? "Creating account…" : "Create account") : (loading ? "Signing in…" : "Sign in")}
+          </button>
         </form>
-        <p className="text-center text-sm text-gray-500">
-          Use the account configured by your workspace owner.
-        </p>
+        <GoogleSignIn onSignedIn={() => navigate("/home", { replace: true })} />
+        {signup ? (
+          <p className="mt-5 text-sm">Already have an account? <Link className="underline" to="/login">Sign in</Link></p>
+        ) : registration && (
+          <p className="mt-5 text-sm">New to Personal Workspace? <Link className="underline" to="/signup">Sign up</Link></p>
+        )}
       </div>
-    </div>
+    </main>
   );
-};
-
-export default LoginPage;
+}

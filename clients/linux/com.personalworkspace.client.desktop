@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Personal Workspace
+Comment=Open your shared pages and databases
+Exec=personal-workspace
+Icon=com.personalworkspace.client
+Terminal=false
+Categories=Office;
+StartupNotify=true

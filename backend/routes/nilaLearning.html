@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NILA permissions</title>
+<style>
+  body { font: 17px system-ui; max-width: 40rem; margin: 3rem auto; padding: 1rem; }
+  label { display: block; margin: 1rem 0 .4rem; }
+  select, button { font: inherit; padding: .45rem; }
+  button { margin-top: 1rem; }
+</style>
+<h1>NILA permissions</h1>
+<p>Choose what a JARVIS connection can do in your private learning workspace.</p>
+<ul>
+  <li><strong>Study read</strong> shares course modules and upcoming study times. Use this for Tuku.</li>
+  <li><strong>Study scheduling</strong> also lets NILA split time at the end of an existing flexible study block for active recall. It can edit the duration of that study block and add one recall entry inside it.</li>
+</ul>
+<p><a href="/">Open Personal Workspace to sign in</a> if needed.</p>
+<form>
+  <label for="connection">Connection</label>
+  <select id="connection" required></select>
+  <label for="mode">Learning access</label>
+  <select id="mode">
+    <option value="off">Off</option>
+    <option value="read">Study read</option>
+    <option value="schedule">Study scheduling</option>
+  </select>
+  <label><input type="checkbox" id="consent" required> I authorize this learning access for the selected connection.</label>
+  <button disabled>Save permission</button>
+</form>
+<p role="status"></p>
+<script>
+  const form = document.querySelector("form");
+  const connection = document.querySelector("#connection");
+  const mode = document.querySelector("#mode");
+  const consent = document.querySelector("#consent");
+  const status = document.querySelector("[role=status]");
+  const button = document.querySelector("button");
+  let active = [];
+
+  async function api(path, options) {
+    const response = await fetch("/api/jarvis" + path, options);
+    const value = await response.json();
+    if (!response.ok) throw new Error(value.error || "Request failed");
+    return value.data;
+  }
+
+  function showCurrent() {
+    const item = active.find(row => row.id === connection.value);
+    mode.value = item?.learning ?? "off";
+    consent.checked = false;
+    button.disabled = !item;
+  }
+
+  async function load() {
+    try {
+      active = (await api("/connections")).filter(row => !row.revoked && row.expires > Date.now());
+      connection.replaceChildren();
+      for (const item of active) {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = "JARVIS connection ending " + item.id.slice(-8);
+        connection.append(option);
+      }
+      showCurrent();
+      if (!active.length) status.textContent = "Pair a local JARVIS connection first.";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
+  connection.addEventListener("change", showCurrent);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const id = connection.value;
+    button.disabled = true;
+    try {
+      const saved = await api("/connections/" + encodeURIComponent(id) + "/learning", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: mode.value, consent: consent.checked }),
+      });
+      active.find(row => row.id === id).learning = saved.mode;
+      status.textContent = "Learning permission saved.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      showCurrent();
+    }
+  });
+
+  load();
+</script>
+</html>

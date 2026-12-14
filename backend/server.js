@@ -148,6 +148,7 @@ function createApp() {
   app.use("/api/link-preview", require("./routes/linkPreviews"));
   app.use("/api/jobs", require("./routes/workspaceJobs"));
   app.use("/api/calendar", require("./routes/calendar"));
+  app.use("/api/jarvis", require("./routes/jarvis"));
   app.use("/api/export", require("./routes/export"));
   app.get("/health", (req, res) => res.json({ status: "ok" }));
   app.use((err, req, res, next) => {

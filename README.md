@@ -14,6 +14,16 @@ The backend port is bound to loopback by default. Use HTTPS and set `PUBLIC_APP_
 
 The upstream repository tracks a legacy `.env`. Use fresh credentials in `.env.local` and rotate any active credentials that were committed. The backend reads `backend/.env` for local development or receives its environment from Compose.
 
+## Sign in with Google
+
+Create a Google OAuth **Web application** client for the workspace and configure its approved users in Google Cloud. Set `GOOGLE_SIGNIN_CLIENT_ID` and `GOOGLE_SIGNIN_CLIENT_SECRET` on the server. The authorized redirect URI is your `PUBLIC_APP_URL` plus `/api/auth/google/callback`. Set the public URL to your reachable HTTPS workspace origin and use `COOKIE_SECURE=true`. Google sign-in can also be configured for a loopback development origin on the same computer. Keep authorization query strings out of proxy access logs.
+
+Sign in with your existing workspace password once, then select **Settings → Google sign-in → Link Google account**. Confirm your workspace password, choose your account in your normal browser and paste the one-time code back into the app. You can then use **Continue with Google** from any client pointed at this same server. Link a different Google account to each workspace account so existing pages and sharing grants stay with their owners.
+
+Set `WORKSPACE_OPEN_SIGNUP=true` to show **Sign up** for new email and password accounts and let any verified Google account sign up through **Continue with Google**. Existing private servers can instead leave open signup off and use `GOOGLE_SIGNIN_SIGNUP_EMAILS` as a comma-separated list of Google-hosted addresses eligible to sign up. Restart the server after changing either setting. To keep your existing pages and permissions, use **Link Google account** from the existing account first.
+
+New accounts start with private pages. Share a page with another account through **Share settings → Direct access**. The legacy **Shared** page setting still grants access between preconfigured workspace members. Browser and installed-app sign-in save a 30-day session on the device. Signing out ends that device's session. Sign in once on each device using the same workspace server. To use the server from different networks, configure the same reachable HTTPS server address on each device. Google sign-in requests identity and email only. Google Calendar uses separate credentials and permissions.
+
 ## Install on Mac and Windows and share pages
 
 Run one workspace server that both computers can reach at the same HTTPS address. If you use it from different networks, use an always-on host or a private network connection to the host. Each client connects to the same server and its SQLite volume.

@@ -1,5 +1,5 @@
 import axios from "axios";
-import { captureOfflineResponse, offlineResponse, clearOfflineWorkspace } from "./offlineWorkspace.js";
+import { captureOfflineResponse, offlineResponse, forgetOfflineSession } from "./offlineWorkspace.js";
 
 // When VITE_API_URL is empty, use relative URL — nginx proxies /api to backend
 const baseURL = import.meta.env.VITE_API_URL
@@ -23,9 +23,11 @@ api.interceptors.response.use(
     const cached = offlineResponse(error);
     if (cached) return cached;
     if (error.response?.status === 401) {
-      clearOfflineWorkspace();
+      forgetOfflineSession();
       localStorage.removeItem("notion_token");
-      if (!window.location.pathname.startsWith("/public/"))
+      if (!error.config?.skipUnauthorizedRedirect &&
+          !["/login", "/signup"].includes(window.location.pathname) &&
+          !window.location.pathname.startsWith("/public/"))
         window.location.href = "/login";
     }
     return Promise.reject(error);

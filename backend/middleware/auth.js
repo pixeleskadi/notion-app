@@ -1,21 +1,24 @@
 const jwt = require("jsonwebtoken");
+const { getDb } = require("../db/connection");
+const { sessionCookie, isSessionToken, getSessionUser } = require("../services/authSessions");
 function readToken(req) {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) return header.slice(7);
-  return (req.headers.cookie || "")
-    .split(";")
-    .map((c) => c.trim())
-    .find((c) => c.startsWith("notion_session="))
-    ?.slice("notion_session=".length);
+  return sessionCookie(req);
 }
 function authenticateToken(req, res, next) {
   const token = readToken(req);
   if (!token) return res.status(401).json({ error: "Unauthorized" });
   try {
+    if (isSessionToken(token)) {
+      const user = getSessionUser(getDb(), token);
+      if (!user) return res.status(401).json({ error: "Unauthorized" });
+      req.user = user;
+      return next();
+    }
     const user = jwt.verify(token, process.env.JWT_SECRET);
     if (
-      (require("../db/connection")
-        .getDb()
+      (getDb()
         .prepare("SELECT auth_version FROM users WHERE id=?")
         .get(user.id)?.auth_version ?? -1) !== (user.version ?? 0)
     )

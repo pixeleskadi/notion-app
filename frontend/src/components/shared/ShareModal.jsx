@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { X, Globe, Lock, Users, Copy, Check } from "lucide-react";
 import api from "../../utils/api";
+import { useAuth } from "../../context/AuthContext";
 
 const SHARING_OPTIONS = [
   {
@@ -12,7 +13,7 @@ const SHARING_OPTIONS = [
   {
     value: "shared",
     label: "Shared",
-    desc: "All signed-in workspace users can edit",
+    desc: "Existing workspace members can edit",
     Icon: Users,
   },
   {
@@ -24,11 +25,15 @@ const SHARING_OPTIONS = [
 ];
 
 const ShareModal = ({ pageId, page, setPage, onClose }) => {
+  const { user } = useAuth();
   const [sharing, setSharing] = useState(page?.sharing || "private");
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const canManage = !!page?.access?.canManage;
+  const sharingOptions = user?.workspaceMember === false && user.id === page?.owner_id
+    ? SHARING_OPTIONS.filter(({ value }) => value !== "shared")
+    : SHARING_OPTIONS;
 
   const [grants, setGrants] = useState([]);
   const [users, setUsers] = useState([]);
@@ -124,7 +129,7 @@ const ShareModal = ({ pageId, page, setPage, onClose }) => {
           </label>
         )}
         <div className="p-4 space-y-2">
-          {SHARING_OPTIONS.map(({ value, label, desc, Icon }) => (
+          {sharingOptions.map(({ value, label, desc, Icon }) => (
             <button
               key={value}
               disabled={!canManage || saving}
